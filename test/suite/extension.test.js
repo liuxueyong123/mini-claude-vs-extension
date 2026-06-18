@@ -15,4 +15,10 @@ describe('extension', () => {
     const commands = await vscode.commands.getCommands();
     expect(commands).to.include('mini-claude.openChat');
   });
+
+  it('should execute openChat without throwing', async () => {
+    // openChat wraps internal VS Code commands in try-catch, so it
+    // should never throw even when the auxiliary bar is unavailable.
+    await vscode.commands.executeCommand('mini-claude.openChat');
+  });
 });
