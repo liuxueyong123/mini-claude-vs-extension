@@ -1,135 +1,135 @@
 # mini-claude
 
-AI coding assistant in VS Code sidebar, powered by DeepSeek V4 Pro with streaming chat and workspace-aware code context.
+VS Code 侧边栏 AI 编程助手，基于 DeepSeek V4 Pro，支持流式对话和工作区代码上下文感知。
 
-## Architecture
+## 架构总览
 
 ```
-┌─ VS Code Extension Host ─────────────────────────────────────────┐
+┌─ VS Code Extension Host（Node.js）────────────────────────────────┐
 │                                                                    │
-│  ┌─ ChatAgent (src/agent/agent.ts) ────────────────────────────┐ │
+│  ┌─ ChatAgent（src/agent/agent.ts）────────────────────────────┐ │
 │  │  LangGraph StateGraph                                         │ │
-│  │    ├─ State: { messages: BaseMessage[], workspaceContext }    │ │
-│  │    └─ Node: chat → ChatOpenAI.invoke(messages)               │ │
+│  │    ├─ 状态：{ messages: BaseMessage[], workspaceContext }     │ │
+│  │    └─ 节点：chat → ChatOpenAI.invoke(messages)               │ │
 │  │                                                               │ │
-│  │  Dependencies:                                                │ │
-│  │    ├─ deepseek.ts  → ChatOpenAI factory (DeepSeek API)       │ │
-│  │    └─ context.ts   → on-demand @filepath workspace reader    │ │
+│  │  依赖：                                                       │ │
+│  │    ├─ deepseek.ts  → ChatOpenAI 工厂（DeepSeek API）         │ │
+│  │    └─ context.ts   → 按需读取 @filepath 工作区文件           │ │
 │  └──────────────────────────────────────────────────────────────┘ │
 │                              │                                     │
 │              streamEvents()  │  on_chat_model_stream               │
 │                              ▼                                     │
 │  ┌─ extension.ts ──────────────────────────────────────────────┐ │
-│  │  postMessage bridge: StreamEvent → ExtensionEvent            │ │
-│  │    ├─ token          → token-delta                           │ │
-│  │    ├─ reasoning      → reasoning-delta                       │ │
-│  │    ├─ complete       → message-complete                      │ │
-│  │    └─ status         → agent-status                          │ │
+│  │  postMessage 桥接：StreamEvent → ExtensionEvent              │ │
+│  │    ├─ token          → token-delta（正式回复逐字）           │ │
+│  │    ├─ reasoning      → reasoning-delta（思考过程）           │ │
+│  │    ├─ complete       → message-complete（回复完成）          │ │
+│  │    └─ status         → agent-status（思考中/空闲）           │ │
 │  └──────────────────────────────────────────────────────────────┘ │
 │                              │                                     │
-│                    postMessage                                     │
+│                    postMessage 跨进程通信                            │
 └──────────────────────┬─────────────────────────────────────────────┘
                        │
-┌─ Webview (React) ────┴─────────────────────────────────────────────┐
+┌─ Webview（React，浏览器环境）──┴──────────────────────────────────┐
 │                                                                      │
 │  ┌─ App.tsx ─────────────────────────────────────────────────────┐ │
-│  │  ConfigProvider (dark theme) + XProvider                       │ │
-│  │  State: UIMessage[] + isAgentThinking                          │ │
-│  │  Listens: message event → ExtensionEvent                       │ │
+│  │  ConfigProvider（暗色主题）+ XProvider                         │ │
+│  │  状态：UIMessage[] + isAgentThinking                           │ │
+│  │  监听：window message 事件 → ExtensionEvent                    │ │
 │  └──────────────────────────────────────────────────────────────┘ │
 │                              │                                       │
 │  ┌─ ChatPanel ───────────────────────────────────────────────────┐ │
-│  │  ├─ MessageList (flexbox container, auto-scroll)               │ │
-│  │  │   └─ MessageBubble (avatar + thinking panel + Bubble)       │ │
-│  │  └─ InputArea (antd/X Sender)                                  │ │
+│  │  ├─ MessageList（flexbox 容器，自动滚动）                      │ │
+│  │  │   └─ MessageBubble（头像 + 思考面板 + 气泡）               │ │
+│  │  └─ InputArea（antd/X Sender 输入框）                         │ │
 │  └──────────────────────────────────────────────────────────────┘ │
 │                                                                      │
-│  Theme: Codex-inspired dark (--bg-deep: #0a0e17, accent: #3fb950)  │
+│  主题：Codex 风格暗色（底色 #0a0e17，强调色 #3fb950）              │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-## Directory Structure
+## 目录结构
 
 ```
 src/
-├── extension.ts                   # VS Code activation, webview panel, message bridge
-├── agent/                         # Agent layer — runs in Extension Host (Node.js)
-│   ├── agent.ts                   # ChatAgent: LangGraph StateGraph + streamEvents
-│   ├── deepseek.ts                # ChatOpenAI factory → DeepSeek v4-pro API
-│   └── context.ts                 # @filepath parser + workspace file reader
+├── extension.ts                   # VS Code 扩展激活入口、webview 面板创建、消息桥接
+├── agent/                         # Agent 层 — 运行在 Extension Host 中（Node.js）
+│   ├── agent.ts                   # ChatAgent：LangGraph StateGraph + streamEvents 流式调度
+│   ├── deepseek.ts                # ChatOpenAI 工厂 → DeepSeek v4-pro API
+│   └── context.ts                 # @filepath 解析器 + 工作区文件按需读取
 ├── shared/
-│   └── protocol.ts                # postMessage type definitions (both sides)
-├── webview/                       # UI layer — bundled into webview (Browser)
-│   ├── index.html                 # HTML template (webpack HtmlWebpackPlugin)
-│   ├── index.tsx                  # React entry point
-│   ├── App.tsx                    # Root component: state + postMessage listener
+│   └── protocol.ts                # postMessage 类型定义（Extension 端和 Webview 端共享）
+├── webview/                       # UI 层 — webpack 打包后注入 webview（浏览器环境）
+│   ├── index.html                 # HTML 模板（webpack HtmlWebpackPlugin 使用）
+│   ├── index.tsx                  # React 入口
+│   ├── App.tsx                    # 根组件：消息状态管理 + postMessage 事件监听
 │   ├── components/
-│   │   ├── ChatPanel.tsx          # Layout: message list + input area
-│   │   ├── MessageList.tsx        # Flexbox container, auto-scroll to bottom
-│   │   ├── MessageBubble.tsx      # Avatar + thinking panel + Bubble
-│   │   └── InputArea.tsx          # antd/X Sender (built-in send button)
+│   │   ├── ChatPanel.tsx          # 布局容器：消息列表 + 输入区域
+│   │   ├── MessageList.tsx        # Flexbox 消息列表，自动滚到底部
+│   │   ├── MessageBubble.tsx      # 头像 + 思考面板 + 对话气泡
+│   │   └── InputArea.tsx          # antd/X Sender 输入框（内置发送按钮）
 │   └── styles/
-│       └── chat.css               # Dark theme, bubble styles, animations
+│       └── chat.css               # 暗色主题、气泡样式、动画
 └── types/
-    └── webview.d.ts               # acquireVsCodeApi() type declaration
+    └── webview.d.ts               # acquireVsCodeApi() 类型声明
 ```
 
-## Data Flow
+## 数据流
 
-### Request (user → agent)
+### 请求方向（用户 → Agent）
 
 ```
-1. User types message in InputArea (antd/X Sender)
+1. 用户在 InputArea 输入消息（antd/X Sender 组件）
 2. Sender.onSubmit → App.handleSend(text)
-3. App posts { type: 'user-message', text } to extension host
+3. App 通过 postMessage 发送 { type: 'user-message', text } 到 Extension Host
 4. extension.ts handleMessage():
-   a. validates: non-empty, ≤10000 chars
-   b. checks: API key configured
-   c. agent.streamResponse(text) → AsyncGenerator<StreamEvent>
+   a. 校验：非空、不超过 10000 字符
+   b. 检查：API Key 已配置
+   c. 调用 agent.streamResponse(text) → AsyncGenerator<StreamEvent>
 ```
 
-### Stream (agent → UI, token by token)
+### 流式响应方向（Agent → UI，逐 token 推送）
 
 ```
 5. ChatAgent.streamResponse():
-   a. parseFileReferences(text)  → extracts @file.ts patterns
-   b. contextReader(fileRefs)    → reads workspace files (if any)
-   c. builds system prompt + message history
+   a. parseFileReferences(text)  → 提取消息中的 @file.ts 模式
+   b. contextReader(fileRefs)    → 读取工作区文件（如有引用）
+   c. 构建系统 prompt + 对话历史
    d. graph.streamEvents({ messages }, { version: 'v2' })
 
-6. For each on_chat_model_stream event:
+6. 对每个 on_chat_model_stream 事件：
    ├── chunk.additional_kwargs.reasoning_content
    │   → yield { type: 'reasoning', token }
-   │   → extension posts 'reasoning-delta' to webview
-   │   → App appends to UIMessage.reasoning
-   │   → Thinking panel shows (collapsible, bouncing dots)
+   │   → extension 向 webview 发送 'reasoning-delta'
+   │   → App 追加到 UIMessage.reasoning
+   │   → 思考面板显示（可折叠，加载圆点动画）
    │
    └── chunk.content
        → yield { type: 'token', token }
-       → extension posts 'token-delta' to webview
-       → App appends to UIMessage.content
-       → Bubble renders with streaming cursor ▍
+       → extension 向 webview 发送 'token-delta'
+       → App 追加到 UIMessage.content
+       → Bubble 渲染并显示流式光标 ▍
 
-7. On stream end:
+7. 流结束时：
    → yield { type: 'complete', messageId, fullText }
-   → extension posts 'message-complete'
-   → App sets isStreaming = false, cursor disappears
-   → agent saves HumanMessage + AIMessage pair atomically
+   → extension 发送 'message-complete'
+   → App 设置 isStreaming = false，光标消失
+   → Agent 原子化保存 HumanMessage + AIMessage 消息对
 ```
 
-## Agent Layer
+## Agent 层
 
-### ChatAgent (`src/agent/agent.ts`)
+### ChatAgent（`src/agent/agent.ts`）
 
-- **State management**: LangGraph `StateGraph` with `messages` reducer
-- **Model**: `ChatOpenAI` configured for DeepSeek API (`deepseek-v4-pro`)
-- **Streaming**: `graph.streamEvents()` captures `on_chat_model_stream` for per-token yield
-- **Thinking mode**: Extracts `reasoning_content` from chunk `additional_kwargs`, yields separately from content
-- **Context**: `ContextReader` dependency injected (testable), parses `@file.ts` references from user input
-- **Token budget**: Rough estimation (chars/2), caps history at ~80% of 8000 token budget
-- **Atomicity**: User message committed to history only after API success
+- **状态管理**：LangGraph `StateGraph`，使用 `messages` reducer 追加消息
+- **模型**：`ChatOpenAI` 配置指向 DeepSeek API（`deepseek-v4-pro`）
+- **流式输出**：`graph.streamEvents()` 捕获 `on_chat_model_stream` 事件，逐 token yield
+- **思考模式**：从 chunk 的 `additional_kwargs` 中提取 `reasoning_content`，与正式回复分开推送
+- **代码上下文**：`ContextReader` 通过依赖注入传入（可测试），解析用户输入中的 `@file.ts` 引用
+- **Token 预算**：粗略估算（字符数/2），将历史消息控制在约 8000 token 预算的 80% 以内
+- **原子性**：用户消息仅在 API 调用成功后才持久化到对话历史
 
-### DeepSeek Client (`src/agent/deepseek.ts`)
+### DeepSeek 客户端（`src/agent/deepseek.ts`）
 
 ```typescript
 new ChatOpenAI({
@@ -137,64 +137,64 @@ new ChatOpenAI({
   configuration: { baseURL: 'https://api.deepseek.com' },
   streaming: true,
   modelKwargs: {
-    thinking: { type: 'enabled' },    // enables reasoning_content in response
-    reasoning_effort: 'high',
+    thinking: { type: 'enabled' },    // 启用 reasoning_content 返回
+    reasoning_effort: 'high',         // 推理深度
   },
 })
 ```
 
-### Workspace Context (`src/agent/context.ts`)
+### 工作区上下文（`src/agent/context.ts`）
 
-- **parseFileReferences(text)**: Regex `@([^\s]*[/.][^\s]+)` — matches file-like patterns only
-- **readReferencedFiles(refs)**: Calls `vscode.workspace.findFiles`, reads first 200 lines via `Range`
-- **Security**: Rejects `..` traversal, absolute paths, validates file is within workspace root
-- **Limits**: Max 10 file refs, 100KB max per file, 200 lines max per file
+- **parseFileReferences(text)**：正则 `@([^\s]*[/.][^\s]+)` — 仅匹配类文件路径模式
+- **readReferencedFiles(refs)**：调用 `vscode.workspace.findFiles`，通过 `Range` 读取前 200 行
+- **安全防护**：拒绝 `..` 路径穿越、绝对路径、验证文件在工作区范围内
+- **限制**：最多 10 个文件引用、单文件最大 100KB、单文件最多 200 行
 
-## UI Layer
+## UI 层
 
-### Component Tree
+### 组件树
 
 ```
-App (ConfigProvider + XProvider)
+App（ConfigProvider + XProvider）
 └── ChatPanel
-    ├── MessageList (flex column, overflow-y: auto)
-    │   └── MessageBubble[] (flex row / row-reverse)
-    │       ├── Avatar (28×28, rounded)
-    │       ├── Thinking Panel (collapsible, conditional)
-    │       │   ├── Toggle button (▾/▸ Thinking ...)
-    │       │   └── Reasoning content (pre-wrap)
-    │       └── Bubble (antd/X, placement start/end)
+    ├── MessageList（flex 纵向排列，overflow-y: auto）
+    │   └── MessageBubble[]（flex row / row-reverse）
+    │       ├── 头像（28×28，圆角）
+    │       ├── 思考面板（可折叠，条件渲染）
+    │       │   ├── 折叠按钮（▾/▸ Thinking ···）
+    │       │   └── 推理内容（pre-wrap 保留换行）
+    │       └── Bubble（antd/X，placement start/end 控制气泡方向）
     └── InputArea
-        └── Sender (antd/X, built-in send button)
+        └── Sender（antd/X，内置发送按钮）
 ```
 
-### Theme
+### 主题配色
 
-Codex-inspired dark palette:
+Codex 风格暗色调色板：
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--bg-deep` | `#0a0e17` | Page background |
-| `--bg-surface` | `#131824` | Input background |
-| `--bg-elevated` | `#1a2030` | Assistant bubble |
-| `--text-primary` | `#e6edf3` | Body text |
-| `--text-secondary` | `#8b949e` | Labels, reasoning |
-| `--accent` | `#3fb950` | Send button, cursor, focus ring |
-| `--user-blue` | `#388bfd` | User avatar, user bubble border |
-| `--error` | `#f85149` | Error bubble border |
+| Token | 色值 | 用途 |
+|-------|------|------|
+| `--bg-deep` | `#0a0e17` | 页面背景 |
+| `--bg-surface` | `#131824` | 输入框背景 |
+| `--bg-elevated` | `#1a2030` | AI 消息气泡 |
+| `--text-primary` | `#e6edf3` | 正文文字 |
+| `--text-secondary` | `#8b949e` | 标签、思考内容 |
+| `--accent` | `#3fb950` | 发送按钮、光标、聚焦环 |
+| `--user-blue` | `#388bfd` | 用户头像、用户气泡边框 |
+| `--error` | `#f85149` | 错误气泡边框 |
 
-### Animations
+### 动画
 
-| Element | Animation | Duration |
-|---------|-----------|----------|
-| Message entry | `opacity` + `translateY(6px→0)` | 250ms ease-out |
-| Streaming cursor | `opacity` blink (step-end) | 1s cycle |
-| Thinking dots | Sequential `opacity` bounce | 1.4s loop, 0.2s stagger |
-| Input focus | `border-color` + `box-shadow` glow | 150ms ease |
+| 元素 | 动画 | 时长 |
+|------|------|------|
+| 消息入场 | `opacity` + `translateY(6px→0)` | 250ms ease-out |
+| 流式光标 | `opacity` blink（step-end） | 1s 周期 |
+| 思考圆点 | 依次 `opacity` 弹跳 | 1.4s 循环，0.2s 间隔 |
+| 输入框聚焦 | `border-color` + `box-shadow` 光晕 | 150ms ease |
 
-## Communication Protocol
+## 通信协议
 
-All messages are typed (see `src/shared/protocol.ts`):
+所有消息类型定义在 `src/shared/protocol.ts`：
 
 ### Webview → Extension Host
 
@@ -216,22 +216,22 @@ type ExtensionEvent =
   | AgentStatusEvent;     // { type: 'agent-status', status: 'thinking' | 'idle' }
 ```
 
-## Security
+## 安全措施
 
-| Concern | Mitigation |
-|---------|-----------|
-| Path traversal (`@../../etc/passwd`) | Reject `..` segments and absolute paths; verify file within workspace root |
-| Large file DoS | Read first 200 lines via `Range`, 100KB byte cap, max 10 file refs |
-| API key exposure | Stored in VS Code settings; never logged; errors sanitized before UI |
-| CSP | `script-src` restricted to `vscode.cspSource` (no `'unsafe-inline'`) |
-| Input validation | Max 10000 chars, empty check, type validation on message event |
-| Error leakage | Full errors logged to OutputChannel, UI shows generic message only |
-| Prompt injection | File content wrapped in `--- BEGIN/END FILE CONTENT ---` guards |
-| Source maps | Disabled in production webpack builds |
+| 关注点 | 防护方式 |
+|--------|----------|
+| 路径穿越（`@../../etc/passwd`） | 拒绝 `..` 段和绝对路径；验证文件在工作区根目录内 |
+| 大文件 DoS | 通过 `Range` 仅读取前 200 行，100KB 字节上限，最多 10 个文件引用 |
+| API Key 泄露 | 存储在 VS Code 配置中；不记录到日志；错误信息在推送 UI 前脱敏 |
+| CSP 策略 | `script-src` 限制为 `vscode.cspSource`（不使用 `'unsafe-inline'`） |
+| 输入校验 | 最大 10000 字符，空消息检查，消息事件类型校验 |
+| 错误信息泄露 | 完整错误记录到 OutputChannel，UI 仅显示通用提示 |
+| 提示注入 | 文件内容用 `--- BEGIN/END FILE CONTENT ---` 标记包裹 |
+| Source Map | 生产构建禁用 source map |
 
-## Configuration
+## 配置
 
-Set in VS Code `settings.json`:
+在 VS Code `settings.json` 中设置：
 
 ```json
 {
@@ -240,51 +240,52 @@ Set in VS Code `settings.json`:
 }
 ```
 
-- `deepseekApiKey` — **Required**. Your DeepSeek API key.
-- `deepseekBaseURL` — Optional. Custom API endpoint (defaults to official API).
+- `deepseekApiKey` — **必填**。DeepSeek API 密钥
+- `deepseekBaseURL` — 可选。自定义 API 地址（默认使用官方 API）
 
-## Development
+## 开发指南
 
-### Prerequisites
+### 环境要求
 
 - Node.js >= 18
 - pnpm >= 10
 - VS Code >= 1.93.0
 
-### Commands
+### 常用命令
 
 ```bash
-pnpm install      # Install dependencies
-pnpm compile      # Production build (extension + webview)
-pnpm watch        # Development watch mode
-pnpm tsc --noEmit # TypeScript type check
-pnpm test         # Run extension tests (requires VS Code)
-pnpm lint         # ESLint
-pnpm package      # Package .vsix for distribution
+pnpm install      # 安装依赖
+pnpm compile      # 生产构建（extension + webview 双入口）
+pnpm watch        # 开发 watch 模式
+pnpm tsc --noEmit # TypeScript 类型检查
+pnpm test         # 运行扩展测试（需要 VS Code 环境）
+pnpm lint         # ESLint 检查
+pnpm package      # 打包 .vsix 分发文件
 ```
 
-### Build Output
+### 构建产物
 
 ```
 dist/
-├── extension.js          # Extension bundle (Node.js, CommonJS)
+├── extension.js          # Extension 构建产物（Node.js，CommonJS）
 └── webview/
-    ├── bundle.js          # React app bundle (Browser)
-    └── index.html         # HTML template
+    ├── bundle.js          # React 应用构建产物（浏览器环境）
+    └── index.html         # HTML 模板
 ```
 
-### Debug
+### 调试
 
-Press `F5` in VS Code to launch the Extension Development Host. Open the chat panel via:
-- Command Palette: `mini-claude: Open Chat`
-- Editor toolbar icon: 💬
-- Editor context menu: `Chat with mini-claude`
+在 VS Code 中按 `F5` 启动扩展开发宿主。打开对话面板的方式：
 
-### Use @filepath References
+- 命令面板：`mini-claude: Open Chat`
+- 编辑器工具栏图标：💬
+- 编辑器右键菜单：`Chat with mini-claude`
 
-Type `@` followed by a file path in your message to include workspace files as context:
+### 使用 @filepath 引用代码
+
+在消息中输入 `@` 后跟文件路径，即可将工作区文件作为上下文发送给 AI：
 
 ```
-Explain what @src/agent/agent.ts does
-How does @src/webview/App.tsx handle streaming?
+解释一下 @src/agent/agent.ts 这个文件做了什么
+@src/webview/App.tsx 中的流式处理是怎么实现的？
 ```
