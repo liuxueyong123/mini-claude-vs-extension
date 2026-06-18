@@ -17,17 +17,12 @@
     "Other"
   ],
   "activationEvents": [
-    "onCommand:mini-claude.helloWorld",
     "onCommand:mini-claude.openChat",
     "onView:mini-claude.chatView"
   ],
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [
-      {
-        "command": "mini-claude.helloWorld",
-        "title": "Hello World"
-      },
       {
         "command": "mini-claude.openChat",
         "title": "Open Chat",
