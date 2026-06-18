@@ -15,4 +15,9 @@ describe('extension', () => {
     const commands = await vscode.commands.getCommands();
     expect(commands).to.include('mini-claude.helloWorld');
   });
+
+  it('should register openChat command', async () => {
+    const commands = await vscode.commands.getCommands();
+    expect(commands).to.include('mini-claude.openChat');
+  });
 });

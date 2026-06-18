@@ -18,7 +18,7 @@
   ],
   "activationEvents": [
     "onCommand:mini-claude.helloWorld",
-    "onView:mini-claude.chatView"
+    "onCommand:mini-claude.openChat"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -26,26 +26,13 @@
       {
         "command": "mini-claude.helloWorld",
         "title": "Hello World"
+      },
+      {
+        "command": "mini-claude.openChat",
+        "title": "Open Chat",
+        "icon": "$(comment-discussion)"
       }
-    ],
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "mini-claude-sidebar",
-          "title": "mini-claude",
-          "icon": "assets/icon.svg"
-        }
-      ]
-    },
-    "views": {
-      "mini-claude-sidebar": [
-        {
-          "type": "webview",
-          "id": "mini-claude.chatView",
-          "name": "Chat"
-        }
-      ]
-    }
+    ]
   },
   "scripts": {
     "compile": "webpack --mode production",
