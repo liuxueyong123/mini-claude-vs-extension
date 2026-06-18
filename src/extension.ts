@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { ChatViewProvider } from './chatViewProvider';
 
+let _viewPlaced = false;
+
 export function activate(context: vscode.ExtensionContext) {
   console.log('mini-claude is now active');
 
@@ -15,23 +17,27 @@ export function activate(context: vscode.ExtensionContext) {
     // Step 1: focus the chat view
     try {
       await vscode.commands.executeCommand('mini-claude.chatView.focus');
-    } catch {
-      // View focus failed
+    } catch (e) {
+      console.warn('mini-claude: chatView.focus failed:', e);
     }
 
     // Step 2: toggle the auxiliary bar (right sidebar) open/closed
     try {
       await vscode.commands.executeCommand('workbench.action.toggleAuxiliaryBar');
-    } catch {
-      // Auxiliary bar not available in this VS Code version
+    } catch (e) {
+      console.warn('mini-claude: toggleAuxiliaryBar failed:', e);
     }
 
-    // Step 3: prompt to move the view to the secondary sidebar
-    // (First-time: user picks "Secondary Side Bar"; subsequent: quick no-op)
-    try {
-      await vscode.commands.executeCommand('workbench.action.moveFocusedView');
-    } catch {
-      // Move command not available
+    // Step 3: prompt to move the view to the secondary sidebar (first time only).
+    // Skipped on subsequent calls: moveFocusedView would show an error dialog
+    // if called while the auxiliary bar is closing (no focused view).
+    if (!_viewPlaced) {
+      try {
+        await vscode.commands.executeCommand('workbench.action.moveFocusedView');
+        _viewPlaced = true;
+      } catch (e) {
+        console.warn('mini-claude: moveFocusedView failed:', e);
+      }
     }
   });
 
