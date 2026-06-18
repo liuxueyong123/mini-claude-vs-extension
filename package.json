@@ -80,6 +80,8 @@
     "@vscode/vsce": "^3.0.0",
     "chai": "^4.3.0",
     "css-loader": "^7.1.4",
+    "esbuild": "^0.28.1",
+    "esbuild-loader": "^4.5.0",
     "eslint": "^8.57.0",
     "html-webpack-plugin": "^5.6.7",
     "mocha": "^10.7.0",

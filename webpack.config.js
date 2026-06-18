@@ -6,9 +6,20 @@ module.exports = (env, argv) => {
   const mode = argv.mode || 'production';
   const isDev = mode === 'development';
 
+  /** @type {import('webpack').Configuration} */
+  const common = {
+    cache: {
+      type: 'filesystem',
+      cacheDirectory: path.resolve(__dirname, 'node_modules/.cache/webpack'),
+    },
+    devtool: isDev ? 'eval-cheap-module-source-map' : false,
+    infrastructureLogging: { level: 'log' },
+  };
+
   return [
     // Entry 1: Extension (Node.js / CommonJS)
     {
+      ...common,
       target: 'node',
       mode,
       entry: './src/extension.ts',
@@ -29,16 +40,19 @@ module.exports = (env, argv) => {
           {
             test: /\.ts$/,
             exclude: /node_modules/,
-            use: 'ts-loader',
+            loader: 'esbuild-loader',
+            options: {
+              loader: 'ts',
+              target: 'es2022',
+            },
           },
         ],
       },
-      devtool: isDev ? 'eval-source-map' : false,
-      infrastructureLogging: { level: 'log' },
     },
 
     // Entry 2: Webview (React / Browser)
     {
+      ...common,
       target: 'web',
       mode,
       entry: './src/webview/index.tsx',
@@ -55,7 +69,11 @@ module.exports = (env, argv) => {
           {
             test: /\.tsx?$/,
             exclude: /node_modules/,
-            use: 'ts-loader',
+            loader: 'esbuild-loader',
+            options: {
+              loader: 'tsx',
+              target: 'es2022',
+            },
           },
           {
             test: /\.css$/,
@@ -70,8 +88,6 @@ module.exports = (env, argv) => {
           inject: true,
         }),
       ],
-      devtool: isDev ? 'eval-source-map' : false,
-      infrastructureLogging: { level: 'log' },
     },
   ];
 };
