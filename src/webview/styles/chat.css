@@ -8,8 +8,8 @@
   --text-primary: #e6edf3;
   --text-secondary: #8b949e;
   --text-muted: #636d7a;
-  --accent: #3fb950;
-  --accent-glow: rgba(63, 185, 80, 0.15);
+  --accent: #8b5cf6;
+  --accent-glow: rgba(139, 92, 246, 0.15);
   --user-blue: #388bfd;
   --border-subtle: #21262d;
   --border-default: #30363d;
@@ -23,7 +23,9 @@
 /* ============================================================
    Global Reset
    ============================================================ */
-*, *::before, *::after {
+*,
+*::before,
+*::after {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -106,7 +108,7 @@ body {
 .ant-bubble-end .ant-bubble-content {
   background: var(--bg-elevated) !important;
   color: var(--text-primary) !important;
-  border: 1px solid rgba(56,139,253,0.2) !important;
+  border: 1px solid rgba(56, 139, 253, 0.2) !important;
   border-radius: var(--radius-md) !important;
   border-top-right-radius: var(--radius-sm) !important;
 }
@@ -114,7 +116,7 @@ body {
 /* Error bubble */
 .message-bubble--error .ant-bubble-content {
   border-color: var(--error) !important;
-  background: rgba(248,81,73,0.08) !important;
+  background: rgba(248, 81, 73, 0.08) !important;
 }
 
 /* Hide avatar inside Bubble (we provide our own) */
@@ -125,7 +127,7 @@ body {
 /* ============================================================
    Cursor blink for streaming
    ============================================================ */
-.ant-bubble[data-streaming="true"] .ant-bubble-content::after {
+.ant-bubble[data-streaming='true'] .ant-bubble-content::after {
   content: '▍';
   display: inline;
   animation: blink 1s step-end infinite;
@@ -135,16 +137,27 @@ body {
 }
 
 @keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
 }
 
 /* ============================================================
    Thinking dots animation
    ============================================================ */
 @keyframes thinkBounce {
-  0%, 80%, 100% { opacity: 0.3; }
-  40% { opacity: 1; }
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
+  }
 }
 
 /* ============================================================
@@ -154,37 +167,4 @@ body {
   padding: 12px 16px;
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-deep);
-}
-
-.input-area .ant-sender {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  transition: border-color 150ms var(--easing);
-}
-
-.input-area .ant-sender:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-glow);
-}
-
-.input-area .ant-sender textarea {
-  color: var(--text-primary);
-  background: transparent;
-  font-family: var(--font-stack);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.input-area .ant-sender textarea::placeholder {
-  color: var(--text-muted);
-}
-
-.input-area .ant-sender .ant-btn {
-  color: var(--accent) !important;
-}
-
-.input-area .ant-sender .ant-btn:hover {
-  color: #56d364 !important;
 }

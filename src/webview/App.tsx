@@ -138,7 +138,7 @@ const App: React.FC = () => {
       theme={{
         algorithm: theme.darkAlgorithm,
         token: {
-          colorPrimary: '#3fb950',
+          colorPrimary: '#8b5cf6',
           colorBgContainer: '#131824',
           colorBgElevated: '#1a2030',
           colorText: '#e6edf3',

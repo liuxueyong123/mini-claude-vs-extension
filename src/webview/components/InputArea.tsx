@@ -26,7 +26,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onSend, disabled }) => {
         onChange={setValue}
         onSubmit={handleSubmit}
         placeholder="Ask mini-claude... (use @file.ts to reference code)"
-        disabled={disabled}
+        // disabled={disabled}
         loading={disabled}
         style={{ flex: 1 }}
       />
