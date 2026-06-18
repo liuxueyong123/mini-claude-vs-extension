@@ -1,0 +1,12 @@
+.vscode
+src
+test
+node_modules
+**/*.ts
+**/*.map
+.gitignore
+.eslintrc.json
+.prettierrc
+tsconfig.json
+webpack.config.js
+pnpm-lock.yaml

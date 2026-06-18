@@ -1,0 +1,26 @@
+const Mocha = require('mocha');
+const path = require('path');
+
+/**
+ * @returns {Promise<void>}
+ */
+function run() {
+  const mocha = new Mocha({
+    ui: 'bdd',
+    color: true,
+  });
+
+  mocha.addFile(path.resolve(__dirname, 'extension.test.js'));
+
+  return new Promise((resolve, reject) => {
+    mocha.run((failures) => {
+      if (failures > 0) {
+        reject(new Error(`${failures} tests failed`));
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+module.exports = { run };
