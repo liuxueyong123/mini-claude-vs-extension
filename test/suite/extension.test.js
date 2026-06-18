@@ -17,8 +17,7 @@ describe('extension', () => {
   });
 
   it('should execute openChat without throwing', async () => {
-    // openChat wraps internal VS Code commands in try-catch, so it
-    // should never throw even when the auxiliary bar is unavailable.
+    // openChat creates a WebviewPanel, which should not throw
     await vscode.commands.executeCommand('mini-claude.openChat');
   });
 });

@@ -1,47 +1,81 @@
 import * as vscode from 'vscode';
-import { ChatViewProvider } from './chatViewProvider';
 
-let _viewPlaced = false;
+let _panel: vscode.WebviewPanel | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('mini-claude is now active');
 
-  const chatViewProvider = new ChatViewProvider(context.extensionUri);
-  const chatViewRegistration = vscode.window.registerWebviewViewProvider(
-    ChatViewProvider.viewType,
-    chatViewProvider,
-    { webviewOptions: { retainContextWhenHidden: true } },
-  );
-
-  const openChat = vscode.commands.registerCommand('mini-claude.openChat', async () => {
-    // Step 1: focus the chat view (opens the primary sidebar if needed)
-    try {
-      await vscode.commands.executeCommand('mini-claude.chatView.focus');
-    } catch (e) {
-      console.warn('mini-claude: chatView.focus failed:', e);
+  const openChat = vscode.commands.registerCommand('mini-claude.openChat', () => {
+    if (_panel) {
+      // Toggle: close the panel if already open
+      _panel.dispose();
+      _panel = undefined;
+      return;
     }
 
-    // Step 2: prompt to move the view to the secondary sidebar (first time only).
-    // Must run while the view is still focused (before toggleAuxiliaryBar),
-    // otherwise moveFocusedView reports "There is no view currently focused."
-    if (!_viewPlaced) {
-      try {
-        await vscode.commands.executeCommand('workbench.action.moveFocusedView');
-        _viewPlaced = true;
-      } catch (e) {
-        console.warn('mini-claude: moveFocusedView failed:', e);
-      }
-    }
+    _panel = vscode.window.createWebviewPanel(
+      'mini-claude.chat',
+      'mini-claude Chat',
+      vscode.ViewColumn.Beside,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+      },
+    );
 
-    // Step 3: toggle the auxiliary bar (right sidebar) open/closed
-    try {
-      await vscode.commands.executeCommand('workbench.action.toggleAuxiliaryBar');
-    } catch (e) {
-      console.warn('mini-claude: toggleAuxiliaryBar failed:', e);
-    }
+    _panel.webview.html = getChatHtml();
+
+    _panel.onDidDispose(() => {
+      _panel = undefined;
+    });
   });
 
-  context.subscriptions.push(chatViewRegistration, openChat);
+  context.subscriptions.push(openChat);
+}
+
+function getChatHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>mini-claude Chat</title>
+  <style>
+    body {
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+      color: var(--vscode-foreground);
+      background-color: var(--vscode-editor-background);
+      padding: 16px;
+      margin: 0;
+    }
+    .placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      text-align: center;
+      opacity: 0.7;
+    }
+    .placeholder h2 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .placeholder p {
+      font-size: 12px;
+      color: var(--vscode-descriptionForeground);
+    }
+  </style>
+</head>
+<body>
+  <div class="placeholder">
+    <h2>mini-claude</h2>
+    <p>AI coding assistant — ready when you are.</p>
+  </div>
+</body>
+</html>`;
 }
 
 export function deactivate() {}
