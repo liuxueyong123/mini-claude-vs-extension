@@ -12,7 +12,6 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   const openChat = vscode.commands.registerCommand('mini-claude.openChat', async () => {
-    // Focus the chat view (opens in whichever sidebar the user has placed it)
     await vscode.commands.executeCommand('mini-claude.chatView.focus');
   });
 

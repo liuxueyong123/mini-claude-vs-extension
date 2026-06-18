@@ -11,7 +11,7 @@
   },
   "version": "0.0.1",
   "engines": {
-    "vscode": "^1.93.0"
+    "vscode": "^1.100.0"
   },
   "categories": [
     "Other"
@@ -46,7 +46,7 @@
       ]
     },
     "viewsContainers": {
-      "activitybar": [
+      "auxiliarybar": [
         {
           "id": "mini-claude-sidebar",
           "title": "mini-claude",
@@ -75,7 +75,7 @@
     "@types/chai": "^4.3.0",
     "@types/mocha": "^10.0.0",
     "@types/node": "^20.0.0",
-    "@types/vscode": "^1.93.0",
+    "@types/vscode": "^1.100.0",
     "@typescript-eslint/eslint-plugin": "^7.0.0",
     "@typescript-eslint/parser": "^7.0.0",
     "@vscode/test-electron": "^2.4.0",
