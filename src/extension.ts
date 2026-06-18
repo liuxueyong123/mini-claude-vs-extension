@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { ChatViewProvider } from './chatViewProvider';
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('mini-claude is now active');
@@ -7,7 +8,13 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.showInformationMessage('Hello from mini-claude!');
   });
 
-  context.subscriptions.push(disposable);
+  const chatViewProvider = new ChatViewProvider(context.extensionUri);
+  const chatViewRegistration = vscode.window.registerWebviewViewProvider(
+    ChatViewProvider.viewType,
+    chatViewProvider,
+  );
+
+  context.subscriptions.push(disposable, chatViewRegistration);
 }
 
 export function deactivate() {}

@@ -10,4 +10,9 @@ describe('extension', () => {
       expect(ext.isActive).to.be.true;
     }
   });
+
+  it('should register helloWorld command', async () => {
+    const commands = await vscode.commands.getCommands();
+    expect(commands).to.include('mini-claude.helloWorld');
+  });
 });
