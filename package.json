@@ -32,7 +32,23 @@
         "title": "Open Chat",
         "icon": "$(comment-discussion)"
       }
-    ]
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "mini-claude.openChat",
+          "group": "navigation",
+          "when": "editorIsOpen"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "mini-claude.openChat",
+          "group": "mini-claude",
+          "title": "Chat with mini-claude"
+        }
+      ]
+    }
   },
   "scripts": {
     "compile": "webpack --mode production",
