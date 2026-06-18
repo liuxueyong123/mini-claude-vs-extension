@@ -11,6 +11,8 @@ function run() {
   });
 
   mocha.addFile(path.resolve(__dirname, 'extension.test.js'));
+  mocha.addFile(path.resolve(__dirname, 'protocol.test.js'));
+  mocha.addFile(path.resolve(__dirname, 'agent.test.js'));
 
   return new Promise((resolve, reject) => {
     mocha.run((failures) => {

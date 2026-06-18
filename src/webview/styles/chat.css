@@ -1,0 +1,190 @@
+/* ============================================================
+   mini-claude Dark Theme — Codex-inspired
+   ============================================================ */
+:root {
+  --bg-deep: #0a0e17;
+  --bg-surface: #131824;
+  --bg-elevated: #1a2030;
+  --text-primary: #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted: #636d7a;
+  --accent: #3fb950;
+  --accent-glow: rgba(63, 185, 80, 0.15);
+  --user-blue: #388bfd;
+  --border-subtle: #21262d;
+  --border-default: #30363d;
+  --error: #f85149;
+  --font-stack: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --easing: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ============================================================
+   Global Reset
+   ============================================================ */
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-stack);
+  font-size: 13px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ============================================================
+   Chat Panel
+   ============================================================ */
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg-deep);
+}
+
+/* ============================================================
+   Message List
+   ============================================================ */
+.message-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  scroll-behavior: smooth;
+}
+
+.message-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.message-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.message-list::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 3px;
+}
+
+.message-list__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 8px;
+}
+
+/* ============================================================
+   Bubble content overrides
+   ============================================================ */
+.ant-bubble-content {
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Assistant bubble */
+.ant-bubble-start .ant-bubble-content {
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-md) !important;
+  border-top-left-radius: var(--radius-sm) !important;
+}
+
+/* User bubble */
+.ant-bubble-end .ant-bubble-content {
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid rgba(56,139,253,0.2) !important;
+  border-radius: var(--radius-md) !important;
+  border-top-right-radius: var(--radius-sm) !important;
+}
+
+/* Error bubble */
+.message-bubble--error .ant-bubble-content {
+  border-color: var(--error) !important;
+  background: rgba(248,81,73,0.08) !important;
+}
+
+/* Hide avatar inside Bubble (we provide our own) */
+.ant-bubble-avatar {
+  display: none !important;
+}
+
+/* ============================================================
+   Cursor blink for streaming
+   ============================================================ */
+.ant-bubble[data-streaming="true"] .ant-bubble-content::after {
+  content: '▍';
+  display: inline;
+  animation: blink 1s step-end infinite;
+  color: var(--accent);
+  font-weight: 100;
+  margin-left: 1px;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* ============================================================
+   Thinking dots animation
+   ============================================================ */
+@keyframes thinkBounce {
+  0%, 80%, 100% { opacity: 0.3; }
+  40% { opacity: 1; }
+}
+
+/* ============================================================
+   Input Area
+   ============================================================ */
+.input-area {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-deep);
+}
+
+.input-area .ant-sender {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  transition: border-color 150ms var(--easing);
+}
+
+.input-area .ant-sender:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
+
+.input-area .ant-sender textarea {
+  color: var(--text-primary);
+  background: transparent;
+  font-family: var(--font-stack);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.input-area .ant-sender textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.input-area .ant-sender .ant-btn {
+  color: var(--accent) !important;
+}
+
+.input-area .ant-sender .ant-btn:hover {
+  color: #56d364 !important;
+}

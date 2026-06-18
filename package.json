@@ -43,6 +43,21 @@
           "title": "Chat with mini-claude"
         }
       ]
+    },
+    "configuration": {
+      "title": "mini-claude",
+      "properties": {
+        "mini-claude.deepseekApiKey": {
+          "type": "string",
+          "default": "",
+          "description": "DeepSeek API Key"
+        },
+        "mini-claude.deepseekBaseURL": {
+          "type": "string",
+          "default": "",
+          "description": "DeepSeek API base URL (optional, defaults to https://api.deepseek.com)"
+        }
+      }
     }
   },
   "scripts": {
@@ -50,24 +65,39 @@
     "watch": "webpack --mode development --watch",
     "lint": "eslint src/ test/suite/ --ext .ts,.js",
     "test": "node test/runTest.js",
-    "package": "vsce package"
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/chai": "^4.3.0",
     "@types/mocha": "^10.0.0",
     "@types/node": "^20.0.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
     "@types/vscode": "^1.93.0",
     "@typescript-eslint/eslint-plugin": "^7.0.0",
     "@typescript-eslint/parser": "^7.0.0",
     "@vscode/test-electron": "^2.4.0",
     "@vscode/vsce": "^3.0.0",
     "chai": "^4.3.0",
+    "css-loader": "^7.1.4",
     "eslint": "^8.57.0",
+    "html-webpack-plugin": "^5.6.7",
     "mocha": "^10.7.0",
     "prettier": "^3.3.0",
+    "style-loader": "^4.0.0",
     "ts-loader": "^9.5.0",
     "typescript": "^5.5.0",
     "webpack": "^5.95.0",
     "webpack-cli": "^5.1.0"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.2.5",
+    "@ant-design/x": "^2.8.0",
+    "@langchain/core": "^1.2.0",
+    "@langchain/langgraph": "^1.4.4",
+    "@langchain/openai": "^1.5.0",
+    "antd": "^6.4.4",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
   }
 }
