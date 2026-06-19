@@ -34,10 +34,3 @@ export function createDeepSeekModel(config: DeepSeekConfig): ChatOpenAI {
     },
   });
 }
-
-/**
- * Recreate the model with new config (for API key / baseURL changes).
- */
-export function recreateDeepSeekModel(model: ChatOpenAI, config: DeepSeekConfig): ChatOpenAI {
-  return createDeepSeekModel(config);
-}

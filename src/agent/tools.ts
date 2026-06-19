@@ -2,7 +2,8 @@ import { tool } from '@langchain/core/tools';
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { z } from 'zod';
 import * as path from 'path';
-import * as fs from 'fs';
+import * as fsAsync from 'fs/promises';
+import * as fsSync from 'fs';
 import { exec } from 'child_process';
 
 // ============================================================
@@ -62,7 +63,7 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const readFile = tool(
     async ({ filePath }: { filePath: string }) => {
       const resolved = validatePath(workspaceRoot, filePath);
-      const content = fs.readFileSync(resolved, 'utf-8');
+      const content = await fsAsync.readFile(resolved, 'utf-8');
       const lines = content.split('\n');
       if (lines.length > 2000) {
         return lines.slice(0, 2000).join('\n') + `\n... (${lines.length - 2000} more lines)`;
@@ -79,9 +80,14 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const searchCode = tool(
     async ({ pattern, searchPath }: { pattern: string; searchPath?: string }) => {
       const baseDir = searchPath ? validatePath(workspaceRoot, searchPath) : workspaceRoot;
+      const includes = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.json', '*.css', '*.md']
+        .map((t) => `--include="${t}"`)
+        .join(' ');
+      const safePattern = pattern.replace(/'/g, "'\"'\"'");
+
       return new Promise<string>((resolve) => {
         exec(
-          `grep -rn --include="*.ts" --include="*.tsx" --include="*.js" --include="*.json" "${pattern}" "${baseDir}"`,
+          `grep -rn ${includes} '${safePattern}' "${baseDir}"`,
           { maxBuffer: 1024 * 1024, timeout: 10000, cwd: workspaceRoot },
           (error, stdout) => {
             if (error && error.code === 1) return resolve('No matches found.');
@@ -107,8 +113,10 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const listDirectory = tool(
     async ({ dirPath }: { dirPath?: string }) => {
       const target = dirPath ? validatePath(workspaceRoot, dirPath) : workspaceRoot;
-      const entries = fs.readdirSync(target, { withFileTypes: true });
-      return entries.map((e) => `${e.isDirectory() ? '📁' : '📄'} ${e.name}`).join('\n');
+      const entries = fsSync.readdirSync(target, { withFileTypes: true });
+      return entries
+        .map((e: fsSync.Dirent) => `${e.isDirectory() ? '📁' : '📄'} ${e.name}`)
+        .join('\n');
     },
     {
       name: 'list_directory',
@@ -129,7 +137,7 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
         if (!approved) return 'User rejected this operation.';
       }
       const resolved = validatePath(workspaceRoot, filePath);
-      fs.writeFileSync(resolved, content, 'utf-8');
+      await fsAsync.writeFile(resolved, content, 'utf-8');
       return `File written: ${path.relative(workspaceRoot, resolved)} (${content.length} chars)`;
     },
     {

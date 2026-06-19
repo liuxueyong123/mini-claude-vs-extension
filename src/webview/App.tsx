@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { XProvider } from '@ant-design/x';
 import { ConfigProvider, theme } from 'antd';
 import type { ExtensionEvent } from '../shared/protocol';
-import { createUserMessage } from '../shared/protocol';
+import { createUserMessage, ExtensionEventType, WebviewCommandType } from '../shared/protocol';
 import ChatPanel from './components/ChatPanel';
 
 // ============================================================
@@ -38,6 +38,22 @@ const App: React.FC = () => {
   const [messages, setMessages] = useState<UIMessage[]>([]);
   const [isAgentThinking, setIsAgentThinking] = useState(false);
 
+  const updateToolCalls = useCallback((updater: (tc: ToolCallUI) => ToolCallUI | null) => {
+    setMessages((prev) => {
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].role === 'assistant' && prev[i].toolCalls) {
+          const updated = [...prev];
+          const newToolCalls = updated[i]
+            .toolCalls!.map(updater)
+            .filter((tc): tc is ToolCallUI => tc !== null);
+          updated[i] = { ...updated[i], toolCalls: newToolCalls };
+          return updated;
+        }
+      }
+      return prev;
+    });
+  }, []);
+
   useEffect(() => {
     const handler = (event: MessageEvent<ExtensionEvent>): void => {
       const msg = event.data;
@@ -45,7 +61,7 @@ const App: React.FC = () => {
       if (!msg || typeof msg.type !== 'string') return;
 
       switch (msg.type) {
-        case 'token-delta': {
+        case ExtensionEventType.TokenDelta: {
           setMessages((prev) => {
             const last = prev[prev.length - 1];
             if (last && last.role === 'assistant' && last.isStreaming) {
@@ -64,7 +80,7 @@ const App: React.FC = () => {
           break;
         }
 
-        case 'reasoning-delta': {
+        case ExtensionEventType.ReasoningDelta: {
           setMessages((prev) => {
             const last = prev[prev.length - 1];
             if (last && last.role === 'assistant' && last.isStreaming) {
@@ -87,7 +103,7 @@ const App: React.FC = () => {
           break;
         }
 
-        case 'message-complete': {
+        case ExtensionEventType.MessageComplete: {
           setMessages((prev) => {
             const last = prev[prev.length - 1];
             if (last && last.role === 'assistant' && last.isStreaming) {
@@ -101,7 +117,7 @@ const App: React.FC = () => {
           break;
         }
 
-        case 'agent-error': {
+        case ExtensionEventType.AgentError: {
           setMessages((prev) => [
             ...prev,
             {
@@ -116,59 +132,33 @@ const App: React.FC = () => {
           break;
         }
 
-        case 'agent-status': {
+        case ExtensionEventType.AgentStatus: {
           setIsAgentThinking(msg.status === 'thinking');
           break;
         }
 
-        case 'tool-call-start': {
+        case ExtensionEventType.ToolCallStart: {
           appendToolCall(msg.toolCallId, msg.toolName, msg.args, 'running');
           break;
         }
 
-        case 'tool-call-result': {
-          setMessages((prev) => {
-            for (let i = prev.length - 1; i >= 0; i--) {
-              if (prev[i].role === 'assistant' && prev[i].toolCalls) {
-                const updated = [...prev];
-                updated[i] = {
-                  ...updated[i],
-                  toolCalls: updated[i].toolCalls!.map((tc) =>
-                    tc.toolCallId === msg.toolCallId
-                      ? {
-                          ...tc,
-                          status: msg.success ? ('done' as const) : ('error' as const),
-                          result: msg.result,
-                        }
-                      : tc,
-                  ),
-                };
-                return updated;
-              }
-            }
-            return prev;
-          });
+        case ExtensionEventType.ToolCallResult: {
+          updateToolCalls((tc) =>
+            tc.toolCallId === msg.toolCallId
+              ? {
+                  ...tc,
+                  status: msg.success ? ('done' as const) : ('error' as const),
+                  result: msg.result,
+                }
+              : tc,
+          );
           break;
         }
 
-        case 'tool-call-confirm': {
-          setMessages((prev) => {
-            for (let i = prev.length - 1; i >= 0; i--) {
-              if (prev[i].role === 'assistant' && prev[i].toolCalls) {
-                const updated = [...prev];
-                updated[i] = {
-                  ...updated[i],
-                  toolCalls: updated[i].toolCalls!.map((tc) =>
-                    tc.toolCallId === msg.toolCallId
-                      ? { ...tc, status: 'awaiting_confirm' as const }
-                      : tc,
-                  ),
-                };
-                return updated;
-              }
-            }
-            return prev;
-          });
+        case ExtensionEventType.ToolCallConfirm: {
+          updateToolCalls((tc) =>
+            tc.toolCallId === msg.toolCallId ? { ...tc, status: 'awaiting_confirm' as const } : tc,
+          );
           break;
         }
       }
@@ -190,32 +180,22 @@ const App: React.FC = () => {
       },
     ]);
     setIsAgentThinking(true);
-    vscodeApi.postMessage({ type: 'user-message', text });
+    vscodeApi.postMessage({ type: WebviewCommandType.UserMessage, text });
   }, []);
 
-  const handleToolConfirm = useCallback((toolCallId: string, approved: boolean) => {
-    // 立即将按钮卡片切回 running 状态
-    if (approved) {
-      setMessages((prev) => {
-        for (let i = prev.length - 1; i >= 0; i--) {
-          if (prev[i].role === 'assistant' && prev[i].toolCalls) {
-            const updated = [...prev];
-            updated[i] = {
-              ...updated[i],
-              toolCalls: updated[i].toolCalls!.map((tc) =>
-                tc.toolCallId === toolCallId && tc.status === 'awaiting_confirm'
-                  ? { ...tc, status: 'running' as const }
-                  : tc,
-              ),
-            };
-            return updated;
-          }
-        }
-        return prev;
-      });
-    }
-    vscodeApi.postMessage({ type: 'tool-confirm-response', toolCallId, approved });
-  }, []);
+  const handleToolConfirm = useCallback(
+    (toolCallId: string, approved: boolean) => {
+      if (approved) {
+        updateToolCalls((tc) =>
+          tc.toolCallId === toolCallId && tc.status === 'awaiting_confirm'
+            ? { ...tc, status: 'running' as const }
+            : tc,
+        );
+      }
+      vscodeApi.postMessage({ type: WebviewCommandType.ToolConfirmResponse, toolCallId, approved });
+    },
+    [updateToolCalls],
+  );
 
   const appendToolCall = useCallback(
     (

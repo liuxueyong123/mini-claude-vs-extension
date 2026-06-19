@@ -114,9 +114,9 @@ export class ChatAgent {
       .compile();
   }
 
-  async *streamResponse(userText: string): AsyncGenerator<StreamEvent> {
-    yield { type: 'status', status: 'thinking' };
-
+  private async buildApiMessages(
+    userText: string,
+  ): Promise<{ messages: BaseMessage[]; workspaceContext: string }> {
     const fileRefs = parseFileReferences(userText);
     let workspaceContext = '';
     if (fileRefs.length > 0) {
@@ -135,14 +135,12 @@ export class ChatAgent {
       : 'You are a helpful AI coding assistant inside a VS Code extension. Help the user with coding questions and tasks.';
 
     const apiMessages: BaseMessage[] = [new SystemMessage(systemPrompt)];
-
     const systemTokens = systemPrompt.length / 1.8;
     const availableTokens = MAX_TOKENS_ESTIMATE - systemTokens;
     let usedTokens = 0;
-    const allMessages = this.messages;
 
-    for (let i = allMessages.length - 1; i >= 0; i--) {
-      const msg = allMessages[i];
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const msg = this.messages[i];
       const msgTokens = (msg.content?.toString().length || 0) / 1.8;
       if (usedTokens + msgTokens > availableTokens * 0.8) break;
       apiMessages.splice(1, 0, msg);
@@ -150,6 +148,13 @@ export class ChatAgent {
     }
 
     apiMessages.push(new HumanMessage(userText));
+    return { messages: apiMessages, workspaceContext };
+  }
+
+  async *streamResponse(userText: string): AsyncGenerator<StreamEvent> {
+    yield { type: 'status', status: 'thinking' };
+
+    const { messages: apiMessages, workspaceContext } = await this.buildApiMessages(userText);
 
     const userMessageObj = new HumanMessage(userText);
     const assistantId = generateId();

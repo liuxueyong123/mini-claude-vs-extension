@@ -1,4 +1,23 @@
 // ============================================================
+// Event Type 枚举
+// ============================================================
+export enum ExtensionEventType {
+  TokenDelta = 'token-delta',
+  ReasoningDelta = 'reasoning-delta',
+  MessageComplete = 'message-complete',
+  AgentError = 'agent-error',
+  AgentStatus = 'agent-status',
+  ToolCallStart = 'tool-call-start',
+  ToolCallResult = 'tool-call-result',
+  ToolCallConfirm = 'tool-call-confirm',
+}
+
+export enum WebviewCommandType {
+  UserMessage = 'user-message',
+  ToolConfirmResponse = 'tool-confirm-response',
+}
+
+// ============================================================
 // 消息角色
 // ============================================================
 export type MessageRole = 'user' | 'assistant';
@@ -17,12 +36,12 @@ export interface ChatMessage {
 // Webview → Extension Host
 // ============================================================
 export interface UserMessageCommand {
-  type: 'user-message';
+  type: WebviewCommandType.UserMessage;
   text: string;
 }
 
 export interface ToolCallConfirmCommand {
-  type: 'tool-confirm-response';
+  type: WebviewCommandType.ToolConfirmResponse;
   toolCallId: string;
   approved: boolean;
 }
@@ -33,42 +52,42 @@ export type WebviewCommand = UserMessageCommand | ToolCallConfirmCommand;
 // Extension Host → Webview
 // ============================================================
 export interface TokenDeltaEvent {
-  type: 'token-delta';
+  type: ExtensionEventType.TokenDelta;
   messageId: string;
   token: string;
 }
 
 export interface ReasoningDeltaEvent {
-  type: 'reasoning-delta';
+  type: ExtensionEventType.ReasoningDelta;
   messageId: string;
   token: string;
 }
 
 export interface MessageCompleteEvent {
-  type: 'message-complete';
+  type: ExtensionEventType.MessageComplete;
   messageId: string;
   fullText: string;
 }
 
 export interface AgentErrorEvent {
-  type: 'agent-error';
+  type: ExtensionEventType.AgentError;
   message: string;
 }
 
 export interface AgentStatusEvent {
-  type: 'agent-status';
+  type: ExtensionEventType.AgentStatus;
   status: 'thinking' | 'idle';
 }
 
 export interface ToolCallStartEvent {
-  type: 'tool-call-start';
+  type: ExtensionEventType.ToolCallStart;
   toolCallId: string;
   toolName: string;
   args: Record<string, unknown>;
 }
 
 export interface ToolCallResultEvent {
-  type: 'tool-call-result';
+  type: ExtensionEventType.ToolCallResult;
   toolCallId: string;
   toolName: string;
   result: string;
@@ -76,7 +95,7 @@ export interface ToolCallResultEvent {
 }
 
 export interface ToolCallConfirmEvent {
-  type: 'tool-call-confirm';
+  type: ExtensionEventType.ToolCallConfirm;
   toolCallId: string;
   toolName: string;
   args: Record<string, unknown>;

@@ -79,7 +79,11 @@ export async function readReferencedFiles(fileRefs: string[]): Promise<string> {
       contexts.push(
         `### ${relativePath}\n\`\`\`${document.languageId}\n${safePreview}${truncated}\n\`\`\``,
       );
-    } catch {
+    } catch (error: unknown) {
+      console.error(
+        `[ContextReader] Failed to read "${ref}":`,
+        error instanceof Error ? error.message : String(error),
+      );
       continue;
     }
   }

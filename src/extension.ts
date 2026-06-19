@@ -4,6 +4,7 @@ import type { ToolConfirmCallback } from './agent/agent';
 import type { DeepSeekConfig } from './agent/deepseek';
 import { readReferencedFiles } from './agent/context';
 import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
+import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
 const MAX_MESSAGE_LENGTH = 10000;
 const CONFIRM_TIMEOUT_MS = 60_000;
@@ -11,8 +12,10 @@ const CONFIRM_TIMEOUT_MS = 60_000;
 let panel: vscode.WebviewPanel | undefined;
 let agent: ChatAgent | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
-const pendingConfirms: Map<string, { resolve: (v: boolean) => void; timeout: NodeJS.Timeout }> =
-  new Map();
+const pendingConfirms: Map<
+  string,
+  { resolve: (v: boolean) => void; timeout: ReturnType<typeof setTimeout> }
+> = new Map();
 
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel('mini-claude');
@@ -47,7 +50,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
       `[ERROR] createAgent: ${error instanceof Error ? error.message : String(error)}`,
     );
     post(newPanel.webview, {
-      type: 'agent-error',
+      type: ExtensionEventType.AgentError,
       message: 'Failed to initialize agent. Check mini-claude Output panel for details.',
     });
   }
@@ -67,7 +70,13 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('mini-claude.deepseekApiKey')) {
-        agent = createAgent(newPanel.webview);
+        try {
+          agent = createAgent(newPanel.webview);
+        } catch (error: unknown) {
+          outputChannel?.appendLine(
+            `[ERROR] config change createAgent: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
     }),
   );
@@ -92,7 +101,7 @@ function createAgent(webview: vscode.Webview): ChatAgent {
 
   const onToolConfirm: ToolConfirmCallback = (toolCallId, toolName, args) => {
     post(webview, {
-      type: 'tool-call-confirm',
+      type: ExtensionEventType.ToolCallConfirm,
       toolCallId,
       toolName,
       args,
@@ -114,7 +123,7 @@ function createAgent(webview: vscode.Webview): ChatAgent {
 
 async function handleMessage(message: WebviewCommand, webview: vscode.Webview): Promise<void> {
   // 工具确认响应：resolved promise to unblock agent
-  if (message.type === 'tool-confirm-response') {
+  if (message.type === WebviewCommandType.ToolConfirmResponse) {
     const entry = pendingConfirms.get(message.toolCallId);
     if (entry) {
       clearTimeout(entry.timeout);
@@ -124,17 +133,17 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
     return;
   }
 
-  if (message.type !== 'user-message') return;
+  if (message.type !== WebviewCommandType.UserMessage) return;
 
   const text = message.text?.trim();
   if (!text) {
-    post(webview, { type: 'agent-error', message: 'Message cannot be empty.' });
+    post(webview, { type: ExtensionEventType.AgentError, message: 'Message cannot be empty.' });
     return;
   }
 
   if (text.length > MAX_MESSAGE_LENGTH) {
     post(webview, {
-      type: 'agent-error',
+      type: ExtensionEventType.AgentError,
       message: `Message too long. Maximum ${MAX_MESSAGE_LENGTH} characters.`,
     });
     return;
@@ -143,7 +152,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
   const currentAgent = agent;
   if (!currentAgent) {
     post(webview, {
-      type: 'agent-error',
+      type: ExtensionEventType.AgentError,
       message: 'Agent not initialized. Check API key configuration.',
     });
     return;
@@ -153,7 +162,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
   const apiKey = config.get<string>('deepseekApiKey', '');
   if (!apiKey) {
     post(webview, {
-      type: 'agent-error',
+      type: ExtensionEventType.AgentError,
       message: 'DeepSeek API Key not configured.',
     });
     return;
@@ -163,24 +172,32 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
     for await (const event of currentAgent.streamResponse(text)) {
       switch (event.type) {
         case 'token':
-          post(webview, { type: 'token-delta', messageId: 'current', token: event.token! });
+          post(webview, {
+            type: ExtensionEventType.TokenDelta,
+            messageId: 'current',
+            token: event.token!,
+          });
           break;
         case 'reasoning':
-          post(webview, { type: 'reasoning-delta', messageId: 'current', token: event.token! });
+          post(webview, {
+            type: ExtensionEventType.ReasoningDelta,
+            messageId: 'current',
+            token: event.token!,
+          });
           break;
         case 'complete':
           post(webview, {
-            type: 'message-complete',
+            type: ExtensionEventType.MessageComplete,
             messageId: event.messageId!,
             fullText: event.fullText!,
           });
           break;
         case 'status':
-          post(webview, { type: 'agent-status', status: event.status! });
+          post(webview, { type: ExtensionEventType.AgentStatus, status: event.status! });
           break;
         case 'tool-start':
           post(webview, {
-            type: 'tool-call-start',
+            type: ExtensionEventType.ToolCallStart,
             toolCallId: event.toolCallId!,
             toolName: event.toolName!,
             args: event.toolArgs || {},
@@ -188,7 +205,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
           break;
         case 'tool-result':
           post(webview, {
-            type: 'tool-call-result',
+            type: ExtensionEventType.ToolCallResult,
             toolCallId: event.toolCallId!,
             toolName: event.toolName!,
             result: event.toolResult || '',
@@ -197,7 +214,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
           break;
         case 'tool-confirm':
           post(webview, {
-            type: 'tool-call-confirm',
+            type: ExtensionEventType.ToolCallConfirm,
             toolCallId: event.toolCallId!,
             toolName: event.toolName!,
             args: event.toolArgs || {},
@@ -211,7 +228,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
       `[ERROR] Agent stream: ${error instanceof Error ? error.message : String(error)}`,
     );
     post(webview, {
-      type: 'agent-error',
+      type: ExtensionEventType.AgentError,
       message: 'An error occurred while processing your request.',
     });
   }
