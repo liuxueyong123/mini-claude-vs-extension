@@ -21,7 +21,13 @@ export interface UserMessageCommand {
   text: string;
 }
 
-export type WebviewCommand = UserMessageCommand;
+export interface ToolCallConfirmCommand {
+  type: 'tool-confirm-response';
+  toolCallId: string;
+  approved: boolean;
+}
+
+export type WebviewCommand = UserMessageCommand | ToolCallConfirmCommand;
 
 // ============================================================
 // Extension Host → Webview
@@ -54,12 +60,38 @@ export interface AgentStatusEvent {
   status: 'thinking' | 'idle';
 }
 
+export interface ToolCallStartEvent {
+  type: 'tool-call-start';
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+}
+
+export interface ToolCallResultEvent {
+  type: 'tool-call-result';
+  toolCallId: string;
+  toolName: string;
+  result: string;
+  success: boolean;
+}
+
+export interface ToolCallConfirmEvent {
+  type: 'tool-call-confirm';
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  message: string;
+}
+
 export type ExtensionEvent =
   | TokenDeltaEvent
   | ReasoningDeltaEvent
   | MessageCompleteEvent
   | AgentErrorEvent
-  | AgentStatusEvent;
+  | AgentStatusEvent
+  | ToolCallStartEvent
+  | ToolCallResultEvent
+  | ToolCallConfirmEvent;
 
 // ============================================================
 // 工具函数

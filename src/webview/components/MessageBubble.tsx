@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Bubble } from '@ant-design/x';
-import type { UIMessage } from '../App';
+import type { UIMessage, ToolCallUI } from '../App';
 import { UserOutlined, RobotOutlined } from '@ant-design/icons';
+import ToolCallCard from './ToolCallCard';
 
 interface MessageBubbleProps {
   message: UIMessage;
+  onToolConfirm: (toolCallId: string, approved: boolean) => void;
 }
 
-const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
+const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm }) => {
   const isError = message.isError === true;
   const hasReasoning = !!message.reasoning;
   const isUser = message.role === 'user';
@@ -134,6 +136,23 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
           content={message.content || (message.isStreaming ? '' : undefined)}
           style={{ maxWidth: '100%' }}
         />
+
+        {/* Tool Call Cards */}
+        {message.toolCalls && message.toolCalls.length > 0 && (
+          <div className="tool-calls-container">
+            {message.toolCalls.map((tc: ToolCallUI) => (
+              <ToolCallCard
+                key={tc.toolCallId}
+                toolCall={tc}
+                onConfirm={
+                  tc.status === 'awaiting_confirm'
+                    ? (approved: boolean) => onToolConfirm(tc.toolCallId, approved)
+                    : undefined
+                }
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

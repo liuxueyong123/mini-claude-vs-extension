@@ -1,14 +1,18 @@
 import * as vscode from 'vscode';
 import { ChatAgent } from './agent/agent';
+import type { ToolConfirmCallback } from './agent/agent';
 import type { DeepSeekConfig } from './agent/deepseek';
 import { readReferencedFiles } from './agent/context';
 import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 
 const MAX_MESSAGE_LENGTH = 10000;
+const CONFIRM_TIMEOUT_MS = 60_000;
 
 let panel: vscode.WebviewPanel | undefined;
 let agent: ChatAgent | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
+const pendingConfirms: Map<string, { resolve: (v: boolean) => void; timeout: NodeJS.Timeout }> =
+  new Map();
 
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel('mini-claude');
@@ -72,18 +76,41 @@ function createAgent(): ChatAgent {
   const agentConfig: DeepSeekConfig = { apiKey };
   const baseURL = config.get<string>('deepseekBaseURL', '');
   if (baseURL) agentConfig.baseURL = baseURL;
-  return new ChatAgent(agentConfig, readReferencedFiles);
+
+  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+
+  const onToolConfirm: ToolConfirmCallback = (toolCallId, toolName, _args) => {
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => {
+        pendingConfirms.delete(toolCallId);
+        outputChannel?.appendLine(`[WARN] Tool confirm timeout: ${toolName} ${toolCallId}`);
+        resolve(false);
+      }, CONFIRM_TIMEOUT_MS);
+
+      pendingConfirms.set(toolCallId, { resolve, timeout });
+    });
+  };
+
+  return new ChatAgent(agentConfig, readReferencedFiles, workspaceRoot, onToolConfirm);
 }
 
 async function handleMessage(message: WebviewCommand, webview: vscode.Webview): Promise<void> {
+  // 工具确认响应：resolved promise to unblock agent
+  if (message.type === 'tool-confirm-response') {
+    const entry = pendingConfirms.get(message.toolCallId);
+    if (entry) {
+      clearTimeout(entry.timeout);
+      pendingConfirms.delete(message.toolCallId);
+      entry.resolve(message.approved);
+    }
+    return;
+  }
+
   if (message.type !== 'user-message') return;
 
   const text = message.text?.trim();
   if (!text) {
-    post(webview, {
-      type: 'agent-error',
-      message: 'Message cannot be empty.',
-    });
+    post(webview, { type: 'agent-error', message: 'Message cannot be empty.' });
     return;
   }
 
@@ -109,8 +136,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
   if (!apiKey) {
     post(webview, {
       type: 'agent-error',
-      message:
-        'DeepSeek API Key not configured. Set mini-claude.deepseekApiKey in VS Code settings.',
+      message: 'DeepSeek API Key not configured.',
     });
     return;
   }
@@ -119,18 +145,10 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
     for await (const event of currentAgent.streamResponse(text)) {
       switch (event.type) {
         case 'token':
-          post(webview, {
-            type: 'token-delta',
-            messageId: 'current',
-            token: event.token!,
-          });
+          post(webview, { type: 'token-delta', messageId: 'current', token: event.token! });
           break;
         case 'reasoning':
-          post(webview, {
-            type: 'reasoning-delta',
-            messageId: 'current',
-            token: event.token!,
-          });
+          post(webview, { type: 'reasoning-delta', messageId: 'current', token: event.token! });
           break;
         case 'complete':
           post(webview, {
@@ -140,21 +158,43 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
           });
           break;
         case 'status':
+          post(webview, { type: 'agent-status', status: event.status! });
+          break;
+        case 'tool-start':
           post(webview, {
-            type: 'agent-status',
-            status: event.status!,
+            type: 'tool-call-start',
+            toolCallId: event.toolCallId!,
+            toolName: event.toolName!,
+            args: event.toolArgs || {},
+          });
+          break;
+        case 'tool-result':
+          post(webview, {
+            type: 'tool-call-result',
+            toolCallId: event.toolCallId!,
+            toolName: event.toolName!,
+            result: event.toolResult || '',
+            success: event.toolSuccess || false,
+          });
+          break;
+        case 'tool-confirm':
+          post(webview, {
+            type: 'tool-call-confirm',
+            toolCallId: event.toolCallId!,
+            toolName: event.toolName!,
+            args: event.toolArgs || {},
+            message: `Allow ${event.toolName}?`,
           });
           break;
       }
     }
   } catch (error: unknown) {
-    // 完整错误记录到 extension host，UI 只显示友好信息
     outputChannel?.appendLine(
       `[ERROR] Agent stream: ${error instanceof Error ? error.message : String(error)}`,
     );
     post(webview, {
       type: 'agent-error',
-      message: 'An error occurred while processing your request. Please try again.',
+      message: 'An error occurred while processing your request.',
     });
   }
 }

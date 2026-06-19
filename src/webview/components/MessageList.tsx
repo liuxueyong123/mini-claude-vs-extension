@@ -5,9 +5,10 @@ import MessageBubble from './MessageBubble';
 interface MessageListProps {
   messages: UIMessage[];
   isAgentThinking: boolean;
+  onToolConfirm: (toolCallId: string, approved: boolean) => void;
 }
 
-const MessageList: React.FC<MessageListProps> = ({ messages }) => {
+const MessageList: React.FC<MessageListProps> = ({ messages, onToolConfirm }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -29,7 +30,7 @@ const MessageList: React.FC<MessageListProps> = ({ messages }) => {
   return (
     <div className="message-list">
       {messages.map((msg) => (
-        <MessageBubble key={msg.id} message={msg} />
+        <MessageBubble key={msg.id} message={msg} onToolConfirm={onToolConfirm} />
       ))}
       <div ref={bottomRef} />
     </div>

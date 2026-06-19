@@ -168,3 +168,165 @@ body {
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-deep);
 }
+
+.input-area .ant-sender {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  transition: border-color 150ms var(--easing);
+}
+
+.input-area .ant-sender:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
+
+.input-area .ant-sender textarea {
+  color: var(--text-primary);
+  background: transparent;
+  font-family: var(--font-stack);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.input-area .ant-sender textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.input-area .ant-sender .ant-btn {
+  color: var(--accent) !important;
+  transition: color 150ms var(--easing), opacity 150ms var(--easing);
+}
+
+.input-area .ant-sender .ant-btn:hover:not(:disabled) {
+  color: #a78bfa !important;
+}
+
+.input-area .ant-sender .ant-btn:disabled {
+  color: var(--text-muted) !important;
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+   Tool Call Cards
+   ============================================================ */
+
+.tool-calls-container {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tool-call-card {
+  margin-left: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: rgba(13, 17, 23, 0.6);
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.tool-call-card__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 150ms var(--easing);
+}
+
+.tool-call-card__header:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.tool-call-card__label {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.tool-call-card__target {
+  color: var(--text-muted);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-call-card__chevron {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.tool-call-card__body {
+  padding: 6px 10px 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tool-call-card__args {
+  margin-bottom: 6px;
+}
+
+.tool-call-card__arg {
+  color: var(--text-secondary);
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.tool-call-card__arg code {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.tool-call-card__result {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: rgba(0, 0, 0, 0.3);
+  padding: 6px 8px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0;
+}
+
+.tool-call-card__actions {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tool-call-card__btn {
+  padding: 3px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 150ms;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.tool-call-card__btn--confirm {
+  border-color: #22c55e;
+  color: #22c55e;
+}
+
+.tool-call-card__btn--confirm:hover {
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.tool-call-card__btn--reject {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.tool-call-card__btn--reject:hover {
+  background: rgba(248, 81, 73, 0.1);
+}

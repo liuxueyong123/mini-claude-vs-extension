@@ -8,11 +8,21 @@ interface ChatPanelProps {
   messages: UIMessage[];
   isAgentThinking: boolean;
   onSend: (text: string) => void;
+  onToolConfirm: (toolCallId: string, approved: boolean) => void;
 }
 
-const ChatPanel: React.FC<ChatPanelProps> = ({ messages, isAgentThinking, onSend }) => (
+const ChatPanel: React.FC<ChatPanelProps> = ({
+  messages,
+  isAgentThinking,
+  onSend,
+  onToolConfirm,
+}) => (
   <div className="chat-panel">
-    <MessageList messages={messages} isAgentThinking={isAgentThinking} />
+    <MessageList
+      messages={messages}
+      isAgentThinking={isAgentThinking}
+      onToolConfirm={onToolConfirm}
+    />
     <InputArea onSend={onSend} disabled={isAgentThinking} />
   </div>
 );

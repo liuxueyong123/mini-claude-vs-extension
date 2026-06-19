@@ -8,6 +8,14 @@ import ChatPanel from './components/ChatPanel';
 // ============================================================
 // UI 层消息类型
 // ============================================================
+export interface ToolCallUI {
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  result?: string;
+  status: 'pending' | 'running' | 'done' | 'error' | 'awaiting_confirm';
+}
+
 export interface UIMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -15,6 +23,7 @@ export interface UIMessage {
   reasoning?: string;
   isStreaming: boolean;
   isError?: boolean;
+  toolCalls?: ToolCallUI[];
 }
 
 // ============================================================
@@ -111,6 +120,41 @@ const App: React.FC = () => {
           setIsAgentThinking(msg.status === 'thinking');
           break;
         }
+
+        case 'tool-call-start': {
+          appendToolCall(msg.toolCallId, msg.toolName, msg.args, 'running');
+          break;
+        }
+
+        case 'tool-call-result': {
+          setMessages((prev) => {
+            for (let i = prev.length - 1; i >= 0; i--) {
+              if (prev[i].role === 'assistant' && prev[i].toolCalls) {
+                const updated = [...prev];
+                updated[i] = {
+                  ...updated[i],
+                  toolCalls: updated[i].toolCalls!.map((tc) =>
+                    tc.toolCallId === msg.toolCallId
+                      ? {
+                          ...tc,
+                          status: msg.success ? ('done' as const) : ('error' as const),
+                          result: msg.result,
+                        }
+                      : tc,
+                  ),
+                };
+                return updated;
+              }
+            }
+            return prev;
+          });
+          break;
+        }
+
+        case 'tool-call-confirm': {
+          appendToolCall(msg.toolCallId, msg.toolName, msg.args, 'awaiting_confirm');
+          break;
+        }
       }
     };
 
@@ -133,6 +177,34 @@ const App: React.FC = () => {
     vscodeApi.postMessage({ type: 'user-message', text });
   }, []);
 
+  const handleToolConfirm = useCallback((toolCallId: string, approved: boolean) => {
+    vscodeApi.postMessage({ type: 'tool-confirm-response', toolCallId, approved });
+  }, []);
+
+  const appendToolCall = useCallback(
+    (
+      toolCallId: string,
+      toolName: string,
+      args: Record<string, unknown>,
+      status: ToolCallUI['status'],
+    ) => {
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.role === 'assistant' && last.isStreaming) {
+          const updated = [...prev];
+          const existing = last.toolCalls || [];
+          updated[updated.length - 1] = {
+            ...last,
+            toolCalls: [...existing, { toolCallId, toolName, args, status }],
+          };
+          return updated;
+        }
+        return prev;
+      });
+    },
+    [],
+  );
+
   return (
     <ConfigProvider
       theme={{
@@ -150,7 +222,12 @@ const App: React.FC = () => {
       }}
     >
       <XProvider>
-        <ChatPanel messages={messages} isAgentThinking={isAgentThinking} onSend={handleSend} />
+        <ChatPanel
+          messages={messages}
+          isAgentThinking={isAgentThinking}
+          onSend={handleSend}
+          onToolConfirm={handleToolConfirm}
+        />
       </XProvider>
     </ConfigProvider>
   );
