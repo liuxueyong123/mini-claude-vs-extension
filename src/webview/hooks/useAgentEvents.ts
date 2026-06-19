@@ -37,14 +37,18 @@ export function useAgentEvents(setMessages: SetMessages, setIsAgentThinking: Set
       switch (msg.type) {
         case ExtensionEventType.TokenDelta: {
           updateLastBlocks((blocks) => {
-            const lastBlock = blocks[blocks.length - 1];
+            const updated = blocks.map((b) =>
+              b.type === 'think' && b.isStreaming ? { ...b, isStreaming: false } : b,
+            );
+
+            const lastBlock = updated[updated.length - 1];
             if (lastBlock && lastBlock.type === 'text') {
               return [
-                ...blocks.slice(0, -1),
+                ...updated.slice(0, -1),
                 { ...lastBlock, content: lastBlock.content + msg.token },
               ];
             }
-            return [...blocks, { type: 'text' as const, content: msg.token, isStreaming: true }];
+            return [...updated, { type: 'text' as const, content: msg.token, isStreaming: true }];
           });
           break;
         }
@@ -119,7 +123,7 @@ export function useAgentEvents(setMessages: SetMessages, setIsAgentThinking: Set
         case ExtensionEventType.ToolCallStart: {
           updateLastBlocks((blocks) => [
             ...blocks.map((b) =>
-              b.type === 'think' && b.isStreaming ? { ...b, isStreaming: false } : b,
+              b.type === 'think' || b.type === 'text' ? { ...b, isStreaming: false } : b,
             ),
             {
               type: 'tool-call' as const,

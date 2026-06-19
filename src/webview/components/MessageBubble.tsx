@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Bubble, ThoughtChain } from '@ant-design/x';
 import { Button, Space } from 'antd';
-import type { UIMessage, ThinkBlock, TextBlock, ToolCallBlock } from '../types';
-import { UserOutlined, RobotOutlined } from '@ant-design/icons';
+import type { UIMessage, ThinkBlock, ToolCallBlock } from '../types';
+import { UserOutlined, CodeOutlined } from '@ant-design/icons';
+import type { ContentBlock } from '../types';
 
 interface MessageBubbleProps {
   message: UIMessage;
@@ -33,25 +34,40 @@ function formatArgs(args: Record<string, unknown>): string {
     .join(', ');
 }
 
+function blockKey(b: ContentBlock, idx: number): string {
+  if (b.type === 'think') return b.thinkBlockId;
+  if (b.type === 'tool-call') return b.toolCallId;
+  return `text-${idx}`;
+}
+
 const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm }) => {
   const isError = message.isError === true;
   const isUser = message.role === 'user';
   const blocks = message.blocks;
-  const hasBlocks = blocks.length > 0;
 
-  // expandedKeys: tool-call items expanded by default
-  const [expandedKeys, setExpandedKeys] = useState<string[]>(() =>
-    blocks.filter((b) => b.type === 'tool-call').map((b) => b.toolCallId),
+  // Text blocks and awaiting-confirm tool blocks always expanded;
+  // other tool-call blocks default collapsed.
+  const alwaysExpandedKeys = useMemo(
+    () =>
+      blocks
+        .map((b, i) => {
+          if (b.type === 'text') return blockKey(b, i);
+          if (b.type === 'tool-call' && b.status === 'awaiting_confirm') return b.toolCallId;
+          return null;
+        })
+        .filter((k): k is string => k !== null),
+    [blocks],
   );
 
-  // Sync new tool-call block IDs into expandedKeys as they arrive
+  const [expandedKeys, setExpandedKeys] = useState<string[]>(alwaysExpandedKeys);
+
+  // Sync auto-expanded keys on change (text blocks + awaiting confirm)
   useEffect(() => {
-    const toolIds = blocks.filter((b) => b.type === 'tool-call').map((b) => b.toolCallId);
     setExpandedKeys((prev) => {
-      const missing = toolIds.filter((id) => !prev.includes(id));
+      const missing = alwaysExpandedKeys.filter((k) => !prev.includes(k));
       return missing.length > 0 ? [...prev, ...missing] : prev;
     });
-  }, [blocks]);
+  }, [alwaysExpandedKeys]);
 
   // Auto-expand streaming think blocks
   const streamingThinkIds = useMemo(
@@ -71,13 +87,12 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
   const handleExpand = useCallback(
     (keys: string[]) => {
       const streamingSet = new Set(streamingThinkIds);
-      const userControlled = keys.filter((k) => !streamingSet.has(k));
-      setExpandedKeys(userControlled);
+      setExpandedKeys(keys.filter((k) => !streamingSet.has(k)));
     },
     [streamingThinkIds],
   );
 
-  const avatarEl = (
+  const avatarEl = isUser ? (
     <div
       style={{
         width: 28,
@@ -87,20 +102,20 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
-        background: isUser ? 'rgba(56,139,253,0.18)' : '#1a2030',
-        color: isUser ? '#58a6ff' : '#8b949e',
+        background: 'rgba(56,139,253,0.18)',
+        color: '#58a6ff',
         fontSize: 14,
-        border: isUser ? '1px solid rgba(56,139,253,0.3)' : '1px solid #21262d',
+        border: '1px solid rgba(56,139,253,0.3)',
       }}
     >
-      {isUser ? <UserOutlined /> : <RobotOutlined />}
+      <UserOutlined />
     </div>
-  );
+  ) : null;
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
     flexDirection: isUser ? 'row-reverse' : 'row',
-    gap: 10,
+    gap: isUser ? 10 : 0,
     alignItems: 'flex-start',
     maxWidth: '88%',
     alignSelf: isUser ? 'flex-end' : 'flex-start',
@@ -114,24 +129,22 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
     maxWidth: '100%',
   };
 
-  // Build ThoughtChain items from think + tool-call blocks
+  // Build ThoughtChain items from ALL block types
   const thoughtItems = useMemo(() => {
-    if (!hasBlocks) return [];
+    if (blocks.length === 0) return [];
 
-    return blocks
-      .filter((b): b is ThinkBlock | ToolCallBlock => b.type === 'think' || b.type === 'tool-call')
-      .map((b) => {
-        if (b.type === 'think') {
-          return {
-            key: b.thinkBlockId,
-            title: 'Thinking...',
-            status: (b.isStreaming ? 'loading' : 'success') as 'loading' | 'success',
-            content: b.content,
-            collapsible: true,
-            blink: b.isStreaming,
-          };
-        }
-        // tool-call
+    return blocks.map((b, idx) => {
+      if (b.type === 'think') {
+        return {
+          key: b.thinkBlockId,
+          title: 'Thinking...',
+          status: (b.isStreaming ? 'loading' : 'success') as 'loading' | 'success',
+          content: b.content,
+          collapsible: true,
+          blink: b.isStreaming,
+        };
+      }
+      if (b.type === 'tool-call') {
         const isAwaiting = b.status === 'awaiting_confirm';
         return {
           key: b.toolCallId,
@@ -153,38 +166,35 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
           collapsible: true,
           blink: b.status === 'running',
         };
-      });
-  }, [blocks, hasBlocks, onToolConfirm]);
-
-  // Extract text content from TextBlock
-  const textContent = useMemo(() => {
-    const textBlock = blocks.find((b): b is TextBlock => b.type === 'text');
-    return textBlock?.content || '';
-  }, [blocks]);
-
-  const showTextBubble =
-    (!hasBlocks && !isError && message.content) || !!textContent || (isError && !hasBlocks);
+      }
+      // text block — always expanded
+      return {
+        key: blockKey(b, idx),
+        title: 'Output',
+        icon: <CodeOutlined />,
+        content: b.content,
+        collapsible: false,
+        blink: b.isStreaming,
+      };
+    });
+  }, [blocks, onToolConfirm]);
 
   return (
     <div style={containerStyle} className={isError ? 'message-bubble--error' : undefined}>
       {avatarEl}
       <div style={bubbleWrapperStyle}>
-        {/* ThoughtChain: think + tool-call blocks */}
-        {thoughtItems.length > 0 && (
+        {thoughtItems.length > 0 ? (
           <ThoughtChain
             items={thoughtItems}
             expandedKeys={effectiveExpandedKeys}
             onExpand={handleExpand}
           />
-        )}
-
-        {/* Text bubble */}
-        {showTextBubble && (
+        ) : (
+          /* User message or error with no blocks */
           <Bubble
             placement={isUser ? 'end' : 'start'}
             shape="corner"
-            streaming={message.isStreaming}
-            content={textContent || message.content || ''}
+            content={message.content}
             style={{ maxWidth: '100%' }}
           />
         )}
