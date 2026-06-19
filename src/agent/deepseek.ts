@@ -3,6 +3,8 @@ import { ChatOpenAI } from '@langchain/openai';
 // ============================================================
 // Config
 // ============================================================
+export const MAX_TOKENS_ESTIMATE = 1_000_000; // rough safe cap (chars/1.8)
+
 export interface DeepSeekConfig {
   apiKey: string;
   baseURL?: string;
@@ -21,7 +23,7 @@ export function createDeepSeekModel(config: DeepSeekConfig): ChatOpenAI {
       baseURL: config.baseURL || 'https://api.deepseek.com',
     },
     model: config.model || 'deepseek-v4-pro',
-    maxTokens: config.maxTokens || 4096,
+    maxTokens: config.maxTokens || MAX_TOKENS_ESTIMATE,
     timeout: config.timeout || 60000,
     temperature: 0.7,
     streaming: true,

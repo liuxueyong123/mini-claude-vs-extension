@@ -2,7 +2,7 @@ import { StateGraph, Annotation } from '@langchain/langgraph';
 import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { ChatOpenAI } from '@langchain/openai';
-import { createDeepSeekModel, DeepSeekConfig } from './deepseek';
+import { createDeepSeekModel, DeepSeekConfig, MAX_TOKENS_ESTIMATE } from './deepseek';
 import { parseFileReferences } from './context';
 import type { ContextReader } from './context';
 import { generateId } from '../shared/protocol';
@@ -10,8 +10,6 @@ import { generateId } from '../shared/protocol';
 // ============================================================
 // 配置
 // ============================================================
-const MAX_HISTORY_MESSAGES = 20;
-const MAX_TOKENS_ESTIMATE = 8000; // rough safe cap (chars/2)
 
 // ============================================================
 // LangGraph State
@@ -97,14 +95,14 @@ export class ChatAgent {
     const apiMessages: BaseMessage[] = [new SystemMessage(systemPrompt)];
 
     // 估算可用 tokens 并截断历史
-    const systemTokens = systemPrompt.length / 2;
+    const systemTokens = systemPrompt.length / 1.8;
     const availableTokens = MAX_TOKENS_ESTIMATE - systemTokens;
     let usedTokens = 0;
-    const recentMessages = this.messages.slice(-MAX_HISTORY_MESSAGES);
+    const recentMessages = this.messages;
 
     for (let i = recentMessages.length - 1; i >= 0; i--) {
       const msg = recentMessages[i];
-      const msgTokens = (msg.content?.toString().length || 0) / 2;
+      const msgTokens = (msg.content?.toString().length || 0) / 1.8;
       if (usedTokens + msgTokens > availableTokens * 0.8) break;
       apiMessages.splice(1, 0, msg);
       usedTokens += msgTokens;
