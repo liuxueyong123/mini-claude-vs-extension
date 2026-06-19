@@ -44,6 +44,7 @@ export interface StreamEvent {
   toolArgs?: Record<string, unknown>;
   toolResult?: string;
   toolSuccess?: boolean;
+  thinkBlockId?: string;
 }
 
 // ============================================================
@@ -65,6 +66,7 @@ export class ChatAgent {
   private model: Runnable;
   private onToolConfirm?: ToolConfirmCallback;
   private currentToolRunId = '';
+  private thinkBlockIndex = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private graph: any;
@@ -153,6 +155,7 @@ export class ChatAgent {
 
   async *streamResponse(userText: string): AsyncGenerator<StreamEvent> {
     yield { type: 'status', status: 'thinking' };
+    this.thinkBlockIndex = 0;
 
     const { messages: apiMessages, workspaceContext } = await this.buildApiMessages(userText);
 
@@ -176,7 +179,11 @@ export class ChatAgent {
             chunk.additional_kwargs?.reasoning_content ||
             ((chunk as Record<string, unknown>).reasoning_content as string | undefined);
           if (typeof reasoning === 'string' && reasoning) {
-            yield { type: 'reasoning', token: reasoning };
+            yield {
+              type: 'reasoning',
+              token: reasoning,
+              thinkBlockId: `block-${this.thinkBlockIndex}`,
+            };
           }
 
           const content = typeof chunk.content === 'string' ? chunk.content : '';
@@ -196,6 +203,7 @@ export class ChatAgent {
           };
         } else if (event.event === 'on_tool_end') {
           this.currentToolRunId = '';
+          this.thinkBlockIndex++;
           yield {
             type: 'tool-result',
             toolCallId: event.run_id,
@@ -205,6 +213,7 @@ export class ChatAgent {
           };
         } else if (event.event === 'on_tool_error') {
           this.currentToolRunId = '';
+          this.thinkBlockIndex++;
           yield {
             type: 'tool-result',
             toolCallId: event.run_id,

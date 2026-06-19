@@ -183,6 +183,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
             type: ExtensionEventType.ReasoningDelta,
             messageId: 'current',
             token: event.token!,
+            thinkBlockId: event.thinkBlockId || 'block-0',
           });
           break;
         case 'complete':

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { UIMessage } from '../App';
+import type { UIMessage } from '../types';
 import MessageList from './MessageList';
 import InputArea from './InputArea';
 import '../styles/chat.css';

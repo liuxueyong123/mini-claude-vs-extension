@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import type { UIMessage } from '../App';
+import type { UIMessage } from '../types';
 import MessageBubble from './MessageBubble';
 
 interface MessageListProps {

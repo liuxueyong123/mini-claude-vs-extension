@@ -61,6 +61,7 @@ export interface ReasoningDeltaEvent {
   type: ExtensionEventType.ReasoningDelta;
   messageId: string;
   token: string;
+  thinkBlockId: string;
 }
 
 export interface MessageCompleteEvent {
