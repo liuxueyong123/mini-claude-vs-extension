@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Bubble, ThoughtChain } from '@ant-design/x';
+import { XMarkdown } from '@ant-design/x-markdown';
 import { Button, Space } from 'antd';
 import type { UIMessage, ThinkBlock, ToolCallBlock } from '../types';
 import { UserOutlined, CodeOutlined } from '@ant-design/icons';
@@ -34,10 +35,10 @@ function formatArgs(args: Record<string, unknown>): string {
     .join(', ');
 }
 
-function blockKey(b: ContentBlock, idx: number): string {
-  if (b.type === 'think') return b.thinkBlockId;
-  if (b.type === 'tool-call') return b.toolCallId;
-  return `text-${idx}`;
+function blockKey(b: ContentBlock, idx: number, msgId: string): string {
+  if (b.type === 'think') return `${msgId}-${b.thinkBlockId}`;
+  if (b.type === 'tool-call') return `${msgId}-${b.toolCallId}`;
+  return `${msgId}-text-${idx}`;
 }
 
 const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm }) => {
@@ -51,12 +52,13 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
     () =>
       blocks
         .map((b, i) => {
-          if (b.type === 'text') return blockKey(b, i);
-          if (b.type === 'tool-call' && b.status === 'awaiting_confirm') return b.toolCallId;
+          if (b.type === 'text') return blockKey(b, i, message.id);
+          if (b.type === 'tool-call' && b.status === 'awaiting_confirm')
+            return blockKey(b, i, message.id);
           return null;
         })
         .filter((k): k is string => k !== null),
-    [blocks],
+    [blocks, message.id],
   );
 
   const [expandedKeys, setExpandedKeys] = useState<string[]>(alwaysExpandedKeys);
@@ -129,66 +131,98 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
     maxWidth: '100%',
   };
 
-  // Build ThoughtChain items from ALL block types
+  // Index of the last text block (excluded from chain when message is done)
+  const lastTextIdx = useMemo(() => {
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      if (blocks[i].type === 'text') return i;
+    }
+    return -1;
+  }, [blocks]);
+
+  // Content for XMarkdown: only when done streaming and last block is text
+  const lastMarkdownContent = useMemo(() => {
+    if (message.isStreaming || lastTextIdx < 0) return null;
+    const b = blocks[lastTextIdx];
+    return b.type === 'text' ? b.content : null;
+  }, [blocks, message.isStreaming, lastTextIdx]);
+
+  // Build ThoughtChain items: think + tool-call + text blocks (except the
+  // last text when message is done — it renders as XMarkdown below).
   const thoughtItems = useMemo(() => {
     if (blocks.length === 0) return [];
 
-    return blocks.map((b, idx) => {
-      if (b.type === 'think') {
+    return blocks
+      .map((b, idx) => {
+        // When done streaming, skip the last text block (it goes to XMarkdown)
+        if (!message.isStreaming && b.type === 'text' && idx === lastTextIdx) return null;
+
+        if (b.type === 'think') {
+          return {
+            key: blockKey(b, idx, message.id),
+            title: 'Thinking...',
+            status: (b.isStreaming ? 'loading' : 'success') as 'loading' | 'success',
+            content: b.content,
+            collapsible: true,
+            blink: b.isStreaming,
+          };
+        }
+        if (b.type === 'tool-call') {
+          const isAwaiting = b.status === 'awaiting_confirm';
+          return {
+            key: blockKey(b, idx, message.id),
+            title: b.toolName,
+            description: formatArgs(b.args),
+            status: mapToolStatus(b.status),
+            content: isAwaiting ? (
+              <Space style={{ padding: '4px 0' }}>
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => onToolConfirm(b.toolCallId, true)}
+                >
+                  Allow
+                </Button>
+                <Button size="small" danger onClick={() => onToolConfirm(b.toolCallId, false)}>
+                  Deny
+                </Button>
+              </Space>
+            ) : (
+              b.result || ''
+            ),
+            collapsible: true,
+            blink: b.status === 'running',
+          };
+        }
+        // text block — plain text
         return {
-          key: b.thinkBlockId,
-          title: 'Thinking...',
-          status: (b.isStreaming ? 'loading' : 'success') as 'loading' | 'success',
+          key: blockKey(b, idx, message.id),
+          title: 'Output',
+          icon: <CodeOutlined />,
           content: b.content,
-          collapsible: true,
+          collapsible: false,
           blink: b.isStreaming,
         };
-      }
-      if (b.type === 'tool-call') {
-        const isAwaiting = b.status === 'awaiting_confirm';
-        return {
-          key: b.toolCallId,
-          title: b.toolName,
-          description: formatArgs(b.args),
-          status: mapToolStatus(b.status),
-          content: isAwaiting ? (
-            <Space style={{ padding: '4px 0' }}>
-              <Button size="small" type="primary" onClick={() => onToolConfirm(b.toolCallId, true)}>
-                Allow
-              </Button>
-              <Button size="small" danger onClick={() => onToolConfirm(b.toolCallId, false)}>
-                Deny
-              </Button>
-            </Space>
-          ) : (
-            b.result || ''
-          ),
-          collapsible: true,
-          blink: b.status === 'running',
-        };
-      }
-      // text block — always expanded
-      return {
-        key: blockKey(b, idx),
-        title: 'Output',
-        icon: <CodeOutlined />,
-        content: b.content,
-        collapsible: false,
-        blink: b.isStreaming,
-      };
-    });
-  }, [blocks, onToolConfirm]);
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [blocks, onToolConfirm, message.isStreaming, message.id, lastTextIdx]);
 
   return (
     <div style={containerStyle} className={isError ? 'message-bubble--error' : undefined}>
       {avatarEl}
       <div style={bubbleWrapperStyle}>
         {thoughtItems.length > 0 ? (
-          <ThoughtChain
-            items={thoughtItems}
-            expandedKeys={effectiveExpandedKeys}
-            onExpand={handleExpand}
-          />
+          <>
+            <ThoughtChain
+              items={thoughtItems}
+              expandedKeys={effectiveExpandedKeys}
+              onExpand={handleExpand}
+            />
+            {/* After streaming completes, render the last text block as
+                static XMarkdown below the chain. */}
+            {lastMarkdownContent && (
+              <XMarkdown key={`${message.id}-md`} content={lastMarkdownContent} />
+            )}
+          </>
         ) : (
           /* User message or error with no blocks */
           <Bubble

@@ -95,6 +95,7 @@
   "dependencies": {
     "@ant-design/icons": "^6.2.5",
     "@ant-design/x": "^2.8.0",
+    "@ant-design/x-markdown": "^2.8.0",
     "@langchain/core": "^1.2.0",
     "@langchain/langgraph": "^1.4.4",
     "@langchain/openai": "^1.5.0",
