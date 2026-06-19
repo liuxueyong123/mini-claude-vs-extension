@@ -41,7 +41,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   newPanel.webview.html = getWebviewHtml(newPanel.webview, context);
 
   try {
-    agent = createAgent();
+    agent = createAgent(newPanel.webview);
   } catch (error: unknown) {
     outputChannel?.appendLine(
       `[ERROR] createAgent: ${error instanceof Error ? error.message : String(error)}`,
@@ -67,7 +67,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('mini-claude.deepseekApiKey')) {
-        agent = createAgent();
+        agent = createAgent(newPanel.webview);
       }
     }),
   );
@@ -81,7 +81,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   return newPanel;
 }
 
-function createAgent(): ChatAgent {
+function createAgent(webview: vscode.Webview): ChatAgent {
   const config = vscode.workspace.getConfiguration('mini-claude');
   const apiKey = config.get<string>('deepseekApiKey', '');
   const agentConfig: DeepSeekConfig = { apiKey };
@@ -90,7 +90,15 @@ function createAgent(): ChatAgent {
 
   const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
 
-  const onToolConfirm: ToolConfirmCallback = (toolCallId, toolName, _args) => {
+  const onToolConfirm: ToolConfirmCallback = (toolCallId, toolName, args) => {
+    post(webview, {
+      type: 'tool-call-confirm',
+      toolCallId,
+      toolName,
+      args,
+      message: `Allow ${toolName}?`,
+    });
+
     return new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => {
         pendingConfirms.delete(toolCallId);

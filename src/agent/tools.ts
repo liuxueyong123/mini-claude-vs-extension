@@ -1,4 +1,5 @@
 import { tool } from '@langchain/core/tools';
+import type { RunnableConfig } from '@langchain/core/runnables';
 import { z } from 'zod';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -51,7 +52,13 @@ function truncate(text: string, maxLen: number): string {
 // 工具工厂
 // ============================================================
 
-export function createTools(workspaceRoot: string) {
+export type ToolConfirmFn = (
+  toolCallId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+) => Promise<boolean>;
+
+export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const readFile = tool(
     async ({ filePath }: { filePath: string }) => {
       const resolved = validatePath(workspaceRoot, filePath);
@@ -113,7 +120,14 @@ export function createTools(workspaceRoot: string) {
   );
 
   const writeFile = tool(
-    async ({ filePath, content }: { filePath: string; content: string }) => {
+    async (
+      { filePath, content }: { filePath: string; content: string },
+      config: RunnableConfig,
+    ) => {
+      if (onConfirm) {
+        const approved = await onConfirm(config.runId || '', 'write_file', { filePath, content });
+        if (!approved) return 'User rejected this operation.';
+      }
       const resolved = validatePath(workspaceRoot, filePath);
       fs.writeFileSync(resolved, content, 'utf-8');
       return `File written: ${path.relative(workspaceRoot, resolved)} (${content.length} chars)`;
@@ -129,7 +143,14 @@ export function createTools(workspaceRoot: string) {
   );
 
   const executeCommand = tool(
-    async ({ command, cwd }: { command: string; cwd?: string }) => {
+    async ({ command, cwd }: { command: string; cwd?: string }, config: RunnableConfig) => {
+      if (onConfirm) {
+        const approved = await onConfirm(config.runId || '', 'execute_command', {
+          command,
+          cwd: cwd || '',
+        });
+        if (!approved) return 'User rejected this operation.';
+      }
       validateCommand(command);
       const workDir = cwd ? validatePath(workspaceRoot, cwd) : workspaceRoot;
       return new Promise<string>((resolve) => {

@@ -64,6 +64,7 @@ export class ChatAgent {
   private contextReader: ContextReader;
   private model: Runnable;
   private onToolConfirm?: ToolConfirmCallback;
+  private currentToolRunId = '';
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private graph: any;
@@ -76,9 +77,12 @@ export class ChatAgent {
   ) {
     this.config = config;
     this.contextReader = contextReader || (async () => '');
-    this.onToolConfirm = onToolConfirm;
+    this.onToolConfirm = onToolConfirm
+      ? (toolCallId, toolName, args) =>
+          onToolConfirm(this.currentToolRunId || toolCallId, toolName, args)
+      : undefined;
 
-    const tools = createTools(workspaceRoot || process.cwd());
+    const tools = createTools(workspaceRoot || process.cwd(), this.onToolConfirm);
     const toolList = Object.values(tools);
     const toolNode = new ToolNode(toolList);
 
@@ -177,23 +181,33 @@ export class ChatAgent {
             yield { type: 'token', token: content };
           }
         } else if (event.event === 'on_tool_start') {
-          const toolCallId = event.run_id;
+          this.currentToolRunId = event.run_id;
           yield {
             type: 'tool-start',
-            toolCallId,
+            toolCallId: event.run_id,
             toolName: event.name as string,
             toolArgs:
               ((event.data as Record<string, unknown>)?.input as Record<string, unknown>) || {},
           };
         } else if (event.event === 'on_tool_end') {
-          const toolCallId = event.run_id;
-          const output = (event.data as Record<string, unknown>)?.output;
+          this.currentToolRunId = '';
           yield {
             type: 'tool-result',
-            toolCallId,
+            toolCallId: event.run_id,
             toolName: event.name as string,
-            toolResult: typeof output === 'string' ? output : JSON.stringify(output || ''),
+            toolResult: String((event.data as Record<string, unknown>)?.output || ''),
             toolSuccess: true,
+          };
+        } else if (event.event === 'on_tool_error') {
+          this.currentToolRunId = '';
+          yield {
+            type: 'tool-result',
+            toolCallId: event.run_id,
+            toolName: event.name as string,
+            toolResult: String(
+              (event.data as Record<string, unknown>)?.error || 'Tool execution failed',
+            ),
+            toolSuccess: false,
           };
         }
       }

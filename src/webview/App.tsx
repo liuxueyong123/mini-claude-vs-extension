@@ -152,7 +152,23 @@ const App: React.FC = () => {
         }
 
         case 'tool-call-confirm': {
-          appendToolCall(msg.toolCallId, msg.toolName, msg.args, 'awaiting_confirm');
+          setMessages((prev) => {
+            for (let i = prev.length - 1; i >= 0; i--) {
+              if (prev[i].role === 'assistant' && prev[i].toolCalls) {
+                const updated = [...prev];
+                updated[i] = {
+                  ...updated[i],
+                  toolCalls: updated[i].toolCalls!.map((tc) =>
+                    tc.toolCallId === msg.toolCallId
+                      ? { ...tc, status: 'awaiting_confirm' as const }
+                      : tc,
+                  ),
+                };
+                return updated;
+              }
+            }
+            return prev;
+          });
           break;
         }
       }
@@ -178,6 +194,26 @@ const App: React.FC = () => {
   }, []);
 
   const handleToolConfirm = useCallback((toolCallId: string, approved: boolean) => {
+    // 立即将按钮卡片切回 running 状态
+    if (approved) {
+      setMessages((prev) => {
+        for (let i = prev.length - 1; i >= 0; i--) {
+          if (prev[i].role === 'assistant' && prev[i].toolCalls) {
+            const updated = [...prev];
+            updated[i] = {
+              ...updated[i],
+              toolCalls: updated[i].toolCalls!.map((tc) =>
+                tc.toolCallId === toolCallId && tc.status === 'awaiting_confirm'
+                  ? { ...tc, status: 'running' as const }
+                  : tc,
+              ),
+            };
+            return updated;
+          }
+        }
+        return prev;
+      });
+    }
     vscodeApi.postMessage({ type: 'tool-confirm-response', toolCallId, approved });
   }, []);
 
