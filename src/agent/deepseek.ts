@@ -23,7 +23,7 @@ export function createDeepSeekModel(config: DeepSeekConfig): ChatOpenAI {
       baseURL: config.baseURL || 'https://api.deepseek.com',
     },
     model: config.model || 'deepseek-v4-pro',
-    maxTokens: config.maxTokens || MAX_TOKENS_ESTIMATE,
+    maxTokens: config.maxTokens || 8192,
     timeout: config.timeout || 60000,
     temperature: 0.7,
     streaming: true,

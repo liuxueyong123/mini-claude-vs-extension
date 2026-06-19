@@ -169,46 +169,6 @@ body {
   background: var(--bg-deep);
 }
 
-.input-area .ant-sender {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  transition: border-color 150ms var(--easing);
-}
-
-.input-area .ant-sender:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-glow);
-}
-
-.input-area .ant-sender textarea {
-  color: var(--text-primary);
-  background: transparent;
-  font-family: var(--font-stack);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.input-area .ant-sender textarea::placeholder {
-  color: var(--text-muted);
-}
-
-.input-area .ant-sender .ant-btn {
-  color: var(--accent) !important;
-  transition: color 150ms var(--easing), opacity 150ms var(--easing);
-}
-
-.input-area .ant-sender .ant-btn:hover:not(:disabled) {
-  color: #a78bfa !important;
-}
-
-.input-area .ant-sender .ant-btn:disabled {
-  color: var(--text-muted) !important;
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 /* ============================================================
    Tool Call Cards
    ============================================================ */

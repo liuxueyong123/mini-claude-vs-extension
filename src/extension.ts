@@ -39,7 +39,18 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   );
 
   newPanel.webview.html = getWebviewHtml(newPanel.webview, context);
-  agent = createAgent();
+
+  try {
+    agent = createAgent();
+  } catch (error: unknown) {
+    outputChannel?.appendLine(
+      `[ERROR] createAgent: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    post(newPanel.webview, {
+      type: 'agent-error',
+      message: 'Failed to initialize agent. Check mini-claude Output panel for details.',
+    });
+  }
 
   newPanel.webview.onDidReceiveMessage(
     (message: WebviewCommand) => {
@@ -86,7 +97,6 @@ function createAgent(): ChatAgent {
         outputChannel?.appendLine(`[WARN] Tool confirm timeout: ${toolName} ${toolCallId}`);
         resolve(false);
       }, CONFIRM_TIMEOUT_MS);
-
       pendingConfirms.set(toolCallId, { resolve, timeout });
     });
   };

@@ -128,16 +128,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
           </div>
         )}
 
-        {/* Content Bubble */}
-        <Bubble
-          placement={isUser ? 'end' : 'start'}
-          shape="corner"
-          streaming={message.isStreaming}
-          content={message.content || (message.isStreaming ? '' : undefined)}
-          style={{ maxWidth: '100%' }}
-        />
-
-        {/* Tool Call Cards */}
+        {/* Tool Call Cards — between thinking and bubble */}
         {message.toolCalls && message.toolCalls.length > 0 && (
           <div className="tool-calls-container">
             {message.toolCalls.map((tc: ToolCallUI) => (
@@ -152,6 +143,17 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
               />
             ))}
           </div>
+        )}
+
+        {/* Content Bubble */}
+        {message.content && (
+          <Bubble
+            placement={isUser ? 'end' : 'start'}
+            shape="corner"
+            streaming={message.isStreaming}
+            content={message.content || (message.isStreaming ? '' : undefined)}
+            style={{ maxWidth: '100%' }}
+          />
         )}
       </div>
     </div>
