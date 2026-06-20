@@ -56,6 +56,21 @@
           "type": "string",
           "default": "",
           "description": "DeepSeek API base URL (optional, defaults to https://api.deepseek.com)"
+        },
+        "mini-claude.langsmithApiKey": {
+          "type": "string",
+          "default": "",
+          "description": "LangSmith API Key for tracing and observability"
+        },
+        "mini-claude.langsmithProject": {
+          "type": "string",
+          "default": "mini-claude",
+          "description": "LangSmith project name"
+        },
+        "mini-claude.langsmithEndpoint": {
+          "type": "string",
+          "default": "",
+          "description": "LangSmith endpoint (optional, defaults to https://api.smith.langchain.com)"
         }
       }
     }

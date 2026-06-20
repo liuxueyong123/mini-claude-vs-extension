@@ -1,8 +1,25 @@
 import { ChatOpenAI } from '@langchain/openai';
 
 // ============================================================
-// Config
+// LangSmith tracing
 // ============================================================
+
+export interface LangSmithConfig {
+  apiKey?: string;
+  project?: string;
+  endpoint?: string;
+}
+
+export function configureLangSmith(config: LangSmithConfig): void {
+  if (!config.apiKey) return;
+
+  process.env.LANGCHAIN_TRACING_V2 = 'true';
+  process.env.LANGCHAIN_API_KEY = config.apiKey;
+  process.env.LANGCHAIN_PROJECT = config.project || 'mini-claude';
+  if (config.endpoint) {
+    process.env.LANGCHAIN_ENDPOINT = config.endpoint;
+  }
+}
 export const MAX_TOKENS_ESTIMATE = 1_000_000; // rough safe cap (chars/1.8)
 
 export interface DeepSeekConfig {

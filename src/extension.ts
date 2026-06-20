@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { ChatAgent } from './agent/agent';
 import type { ToolConfirmCallback } from './agent/agent';
 import type { DeepSeekConfig } from './agent/deepseek';
+import { configureLangSmith } from './agent/deepseek';
 import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
@@ -72,7 +73,10 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('mini-claude.deepseekApiKey')) {
+      if (
+        e.affectsConfiguration('mini-claude.deepseekApiKey') ||
+        e.affectsConfiguration('mini-claude.langsmithApiKey')
+      ) {
         try {
           agent = createAgent(newPanel.webview);
         } catch (error: unknown) {
@@ -101,6 +105,12 @@ function createAgent(webview: vscode.Webview): ChatAgent {
   if (baseURL) agentConfig.baseURL = baseURL;
 
   const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+
+  configureLangSmith({
+    apiKey: config.get<string>('langsmithApiKey', ''),
+    project: config.get<string>('langsmithProject', 'mini-claude'),
+    endpoint: config.get<string>('langsmithEndpoint', ''),
+  });
 
   const onToolConfirm: ToolConfirmCallback = (toolCallId, toolName, args) => {
     post(webview, {
