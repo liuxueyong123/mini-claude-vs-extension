@@ -5,6 +5,8 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { Runnable } from '@langchain/core/runnables';
 import { createDeepSeekModel, DeepSeekConfig, MAX_TOKENS_ESTIMATE } from './deepseek';
 import { createTools } from './tools';
+import { scanProject } from './projectScanner';
+import { buildSystemPrompt } from './systemPrompt';
 import { generateId } from '../shared/protocol';
 
 // ============================================================
@@ -58,6 +60,8 @@ export class ChatAgent {
   private config: DeepSeekConfig;
   private model: Runnable;
   private onToolConfirm?: ToolConfirmCallback;
+  private workspaceRoot: string;
+  private systemPromptPromise?: Promise<string>;
   private currentToolRunId = '';
   private thinkBlockIndex = 0;
 
@@ -66,12 +70,13 @@ export class ChatAgent {
 
   constructor(config: DeepSeekConfig, workspaceRoot?: string, onToolConfirm?: ToolConfirmCallback) {
     this.config = config;
+    this.workspaceRoot = workspaceRoot || process.cwd();
     this.onToolConfirm = onToolConfirm
       ? (toolCallId, toolName, args) =>
           onToolConfirm(this.currentToolRunId || toolCallId, toolName, args)
       : undefined;
 
-    const tools = createTools(workspaceRoot || process.cwd(), this.onToolConfirm);
+    const tools = createTools(this.workspaceRoot, this.onToolConfirm);
     const toolList = Object.values(tools);
     const toolNode = new ToolNode(toolList);
 
@@ -104,8 +109,7 @@ export class ChatAgent {
   }
 
   private async buildApiMessages(userText: string): Promise<BaseMessage[]> {
-    const systemPrompt =
-      'You are a helpful AI coding assistant inside a VS Code extension. Help the user with coding questions and tasks.';
+    const systemPrompt = await this.getSystemPrompt();
 
     const apiMessages: BaseMessage[] = [new SystemMessage(systemPrompt)];
     const systemTokens = systemPrompt.length / 1.8;
@@ -122,6 +126,13 @@ export class ChatAgent {
 
     apiMessages.push(new HumanMessage(userText));
     return apiMessages;
+  }
+
+  private async getSystemPrompt(): Promise<string> {
+    if (!this.systemPromptPromise) {
+      this.systemPromptPromise = scanProject(this.workspaceRoot).then(buildSystemPrompt);
+    }
+    return this.systemPromptPromise;
   }
 
   async *streamResponse(userText: string): AsyncGenerator<StreamEvent> {

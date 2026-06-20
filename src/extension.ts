@@ -6,6 +6,8 @@ import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
 export { createTools } from './agent/tools';
+export { buildSystemPrompt } from './agent/systemPrompt';
+export { scanProject } from './agent/projectScanner';
 
 const MAX_MESSAGE_LENGTH = 10000;
 const CONFIRM_TIMEOUT_MS = 60_000;
