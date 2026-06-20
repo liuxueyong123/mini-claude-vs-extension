@@ -5,6 +5,8 @@ import type { DeepSeekConfig } from './agent/deepseek';
 import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
+export { createTools } from './agent/tools';
+
 const MAX_MESSAGE_LENGTH = 10000;
 const CONFIRM_TIMEOUT_MS = 60_000;
 

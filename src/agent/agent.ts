@@ -172,23 +172,27 @@ export class ChatAgent {
         } else if (event.event === 'on_tool_end') {
           this.currentToolRunId = '';
           this.thinkBlockIndex++;
+          const output = (event.data as Record<string, unknown>)?.output;
           yield {
             type: 'tool-result',
             toolCallId: event.run_id,
             toolName: event.name as string,
-            toolResult: String((event.data as Record<string, unknown>)?.output || ''),
+            toolResult:
+              typeof output === 'object' ? JSON.stringify(output, null, 2) : String(output || ''),
             toolSuccess: true,
           };
         } else if (event.event === 'on_tool_error') {
           this.currentToolRunId = '';
           this.thinkBlockIndex++;
+          const error = (event.data as Record<string, unknown>)?.error;
           yield {
             type: 'tool-result',
             toolCallId: event.run_id,
             toolName: event.name as string,
-            toolResult: String(
-              (event.data as Record<string, unknown>)?.error || 'Tool execution failed',
-            ),
+            toolResult:
+              typeof error === 'object'
+                ? JSON.stringify(error, null, 2)
+                : String(error || 'Tool execution failed'),
             toolSuccess: false,
           };
         }

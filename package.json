@@ -100,6 +100,7 @@
     "@langchain/langgraph": "^1.4.4",
     "@langchain/openai": "^1.5.0",
     "antd": "^6.4.4",
+    "glob": "^13.0.6",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "zod": "^4.4.3"

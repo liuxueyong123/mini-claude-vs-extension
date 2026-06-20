@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { Bubble, ThoughtChain } from '@ant-design/x';
 import { XMarkdown } from '@ant-design/x-markdown';
 import { Button, Space } from 'antd';
@@ -45,54 +45,65 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
   const isError = message.isError === true;
   const isUser = message.role === 'user';
   const blocks = message.blocks;
+  const prevBlocksRef = useRef(blocks);
 
-  // Text blocks and awaiting-confirm tool blocks always expanded;
-  // other tool-call blocks default collapsed.
-  const alwaysExpandedKeys = useMemo(
-    () =>
-      blocks
-        .map((b, i) => {
-          if (b.type === 'text') return blockKey(b, i, message.id);
-          if (b.type === 'tool-call' && b.status === 'awaiting_confirm')
-            return blockKey(b, i, message.id);
-          return null;
-        })
-        .filter((k): k is string => k !== null),
-    [blocks, message.id],
-  );
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
 
-  const [expandedKeys, setExpandedKeys] = useState<string[]>(alwaysExpandedKeys);
-
-  // Sync auto-expanded keys on change (text blocks + awaiting confirm)
+  // Sync expandedKeys when blocks change:
+  // - text blocks and awaiting-confirm tool blocks → always expanded
+  // - awaiting_confirm → done/error/running → auto-collapse
+  // - manually expanded blocks are untouched
   useEffect(() => {
-    setExpandedKeys((prev) => {
-      const missing = alwaysExpandedKeys.filter((k) => !prev.includes(k));
-      return missing.length > 0 ? [...prev, ...missing] : prev;
-    });
-  }, [alwaysExpandedKeys]);
+    const prev = prevBlocksRef.current;
+    const toRemove: string[] = [];
+    const toAdd: string[] = [];
 
-  // Auto-expand streaming think blocks
+    blocks.forEach((b, i) => {
+      const key = blockKey(b, i, message.id);
+      if (b.type === 'text') toAdd.push(key);
+      if (b.type === 'tool-call') {
+        if (b.status === 'awaiting_confirm') toAdd.push(key);
+        const p = prev[i];
+        if (
+          p?.type === 'tool-call' &&
+          p.status === 'awaiting_confirm' &&
+          b.status !== 'awaiting_confirm'
+        ) {
+          toRemove.push(key);
+        }
+      }
+    });
+
+    prevBlocksRef.current = blocks;
+
+    if (toRemove.length === 0 && toAdd.length === 0) return;
+    setExpandedKeys((prev) => {
+      const next = prev.filter((k) => !toRemove.includes(k));
+      for (const k of toAdd) {
+        if (!next.includes(k)) next.push(k);
+      }
+      return next;
+    });
+  }, [blocks, message.id]);
+
+  // Streaming think blocks stay expanded while streaming
   const streamingThinkIds = useMemo(
     () =>
-      blocks
-        .filter((b): b is ThinkBlock => b.type === 'think' && b.isStreaming)
-        .map((b) => b.thinkBlockId),
-    [blocks],
+      new Set(
+        blocks
+          .filter((b): b is ThinkBlock => b.type === 'think' && b.isStreaming)
+          .map((b) => `${message.id}-${b.thinkBlockId}`),
+      ),
+    [blocks, message.id],
   );
 
   const effectiveExpandedKeys = useMemo(() => {
     const merged = new Set(expandedKeys);
     streamingThinkIds.forEach((id) => merged.add(id));
-    return Array.from(merged);
+    return [...merged];
   }, [expandedKeys, streamingThinkIds]);
 
-  const handleExpand = useCallback(
-    (keys: string[]) => {
-      const streamingSet = new Set(streamingThinkIds);
-      setExpandedKeys(keys.filter((k) => !streamingSet.has(k)));
-    },
-    [streamingThinkIds],
-  );
+  const handleExpand = useCallback((keys: string[]) => setExpandedKeys(keys), []);
 
   const avatarEl = isUser ? (
     <div
@@ -131,7 +142,6 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
     maxWidth: '100%',
   };
 
-  // Build ThoughtChain items from ALL blocks
   const thoughtItems = useMemo(() => {
     if (blocks.length === 0) return [];
 
@@ -169,7 +179,6 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
           blink: b.status === 'running',
         };
       }
-      // text block — XMarkdown directly in content
       return {
         key: blockKey(b, idx, message.id),
         title: 'Output',
@@ -192,7 +201,6 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
             onExpand={handleExpand}
           />
         ) : (
-          /* User message or error with no blocks */
           <Bubble
             placement={isUser ? 'end' : 'start'}
             shape="corner"

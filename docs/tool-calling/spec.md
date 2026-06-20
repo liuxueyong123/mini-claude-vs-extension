@@ -10,8 +10,9 @@
 
 | 工具 | 参数 | 行为 |
 |------|------|------|
-| `read_file` | `path: string` | 读取工作区文件内容，超 2000 行截断并标注 |
-| `search_code` | `pattern: string, path?: string` | 在项目中 grep 搜索，返回匹配行及上下文（前后 2 行） |
+| `read_file` | `filePath: string, offset?: number, limit?: number` | 读取工作区文件内容并添加 1-based 行号；`offset` 为 0-based 行偏移，`limit` 不传时读取剩余全部行 |
+| `grep` | `contentPattern: string, fileGlob?: string, searchPath?: string, maxResults?: number` | 搜索文件内容；`fileGlob` 用于限制搜索的文件范围 |
+| `glob` | `fileGlob?: string, searchPath?: string, maxResults?: number` | 按文件 glob 过滤列出文件 |
 | `list_directory` | `path?: string` | 列出目录内容（文件/子目录），默认工作区根目录 |
 
 ### 写类工具（需用户确认后执行）
@@ -128,7 +129,8 @@ interface ToolCallUI {
 
 - [ ] AI 能主动调用 `read_file` 读取代码回答用户问题
 - [ ] AI 能一次对话中多次调用工具（如先 list 再 read）
-- [ ] `search_code` 快速返回匹配结果
+- [ ] `grep` 能按 `fileGlob` 限定文件范围并快速返回内容匹配行
+- [ ] `glob` 能按 `fileGlob` 快速过滤文件名/路径
 - [ ] `write_file` 弹出确认卡片，用户确认后写入
 - [ ] `execute_command` 弹出确认卡片，执行后显示结果
 - [ ] 工具调用卡片可折叠/展开
