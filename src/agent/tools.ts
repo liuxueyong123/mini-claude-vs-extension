@@ -3,7 +3,6 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 import { z } from 'zod';
 import * as path from 'path';
 import * as fsAsync from 'fs/promises';
-import * as fsSync from 'fs';
 import { exec, execFile } from 'child_process';
 import { glob as globFiles } from 'glob';
 
@@ -277,23 +276,6 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
     },
   );
 
-  const listDirectory = tool(
-    async ({ dirPath }: { dirPath?: string }) => {
-      const target = dirPath ? validatePath(workspaceRoot, dirPath) : workspaceRoot;
-      const entries = fsSync.readdirSync(target, { withFileTypes: true });
-      return entries
-        .map((e: fsSync.Dirent) => `${e.isDirectory() ? '📁' : '📄'} ${e.name}`)
-        .join('\n');
-    },
-    {
-      name: 'list_directory',
-      description: 'List files and directories at the given path (non-recursive).',
-      schema: z.object({
-        dirPath: z.string().optional().describe('Directory path, defaults to root'),
-      }),
-    },
-  );
-
   const listFiles = tool(
     async ({
       dirPath,
@@ -430,7 +412,7 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
     },
   );
 
-  return { readFile, grep, glob, listDirectory, listFiles, writeFile, editFile, executeCommand };
+  return { readFile, grep, glob, listFiles, writeFile, editFile, executeCommand };
 }
 
 // ============================================================
@@ -441,7 +423,6 @@ export type ToolName =
   | 'read_file'
   | 'grep'
   | 'glob'
-  | 'list_directory'
   | 'list_files'
   | 'write_file'
   | 'edit_file'

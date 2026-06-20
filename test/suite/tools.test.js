@@ -22,6 +22,12 @@ describe('Agent Tools', () => {
     fs.rmSync(workspaceRoot, { recursive: true, force: true });
   });
 
+  it('does not expose list_directory', () => {
+    const tools = createTools(workspaceRoot);
+
+    expect(tools).to.not.have.property('listDirectory');
+  });
+
   it('read_file returns all lines with line numbers by default', async () => {
     const { readFile } = createTools(workspaceRoot);
 

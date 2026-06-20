@@ -13,7 +13,6 @@
 | `read_file` | `filePath: string, offset?: number, limit?: number` | 读取工作区文件内容并添加 1-based 行号；`offset` 为 0-based 行偏移，`limit` 不传时读取剩余全部行 |
 | `grep` | `contentPattern: string, fileGlob?: string, searchPath?: string, maxResults?: number` | 搜索文件内容；`fileGlob` 用于限制搜索的文件范围 |
 | `glob` | `fileGlob?: string, searchPath?: string, maxResults?: number` | 按文件 glob 过滤列出文件 |
-| `list_directory` | `path?: string` | 列出目录内容（文件/子目录），默认工作区根目录 |
 
 ### 写类工具（需用户确认后执行）
 
