@@ -2,7 +2,7 @@
 
 ## 意图回顾
 
-为 mini-claude agent 添加工具调用能力，让 AI 能主动读取文件、搜索代码、列出目录、写文件、执行命令。读类工具自主执行免确认，写类工具需用户确认。UI 以折叠卡片形式展示。
+为 mini-claude agent 添加工具调用能力，让 AI 能主动读取文件、搜索代码、定位文件、写文件、执行命令。读类工具自主执行免确认，写类工具需用户确认。UI 以折叠卡片形式展示。
 
 ## 第一版工具
 
@@ -10,7 +10,7 @@
 
 | 工具 | 参数 | 行为 |
 |------|------|------|
-| `read_file` | `filePath: string, offset?: number, limit?: number` | 读取工作区文件内容并添加 1-based 行号；`offset` 为 0-based 行偏移，`limit` 不传时读取剩余全部行 |
+| `read_file` | `filePath: string, offset?: number, limit?: number` | 读取工作区文本文件并添加 1-based 行号；默认返回 1000 行，单次最多 2000 行和 1MB；二进制文件拒绝读取 |
 | `grep` | `contentPattern: string, fileGlob?: string, searchPath?: string, maxResults?: number` | 搜索文件内容；`fileGlob` 用于限制搜索的文件范围 |
 | `glob` | `fileGlob?: string, searchPath?: string, maxResults?: number` | 按文件 glob 过滤列出文件 |
 

@@ -33,7 +33,7 @@ describe('Agent Tools', () => {
 
     const result = await readFile.invoke({ filePath: 'sample.txt' });
 
-    expect(result).to.equal('1: alpha\n2: beta\n3: gamma\n4: delta');
+    expect(result).to.equal('1: alpha\n2: beta\n3: gamma\n4: delta\n\nShowing lines 1-4 of 4.');
   });
 
   it('read_file starts at offset line when provided', async () => {
@@ -41,7 +41,7 @@ describe('Agent Tools', () => {
 
     const result = await readFile.invoke({ filePath: 'sample.txt', offset: 2 });
 
-    expect(result).to.equal('3: gamma\n4: delta');
+    expect(result).to.equal('3: gamma\n4: delta\n\nShowing lines 3-4 of 4.');
   });
 
   it('read_file limits returned lines when limit is provided', async () => {
@@ -49,7 +49,53 @@ describe('Agent Tools', () => {
 
     const result = await readFile.invoke({ filePath: 'sample.txt', offset: 1, limit: 2 });
 
-    expect(result).to.equal('2: beta\n3: gamma');
+    expect(result).to.equal(
+      '2: beta\n3: gamma\n\n... (truncated)\nShowing lines 2-3 of 4.\nUse offset=3 limit=2 to continue.',
+    );
+  });
+
+  it('read_file defaults to a bounded preview for large files', async () => {
+    const content = Array.from({ length: 1001 }, (_, i) => `line ${i + 1}`).join('\n');
+    fs.writeFileSync(path.join(workspaceRoot, 'large.txt'), content, 'utf8');
+    const { readFile } = createTools(workspaceRoot);
+
+    const result = await readFile.invoke({ filePath: 'large.txt' });
+
+    expect(result).to.contain('1: line 1');
+    expect(result).to.contain('1000: line 1000');
+    expect(result).to.not.contain('1001: line 1001');
+    expect(result).to.contain('Use offset=1000 limit=1000 to continue.');
+  });
+
+  it('read_file caps requested limit at the hard line maximum', async () => {
+    const content = Array.from({ length: 2001 }, (_, i) => `line ${i + 1}`).join('\n');
+    fs.writeFileSync(path.join(workspaceRoot, 'huge.txt'), content, 'utf8');
+    const { readFile } = createTools(workspaceRoot);
+
+    const result = await readFile.invoke({ filePath: 'huge.txt', limit: 3000 });
+
+    expect(result).to.contain('2000: line 2000');
+    expect(result).to.not.contain('2001: line 2001');
+    expect(result).to.contain('Use offset=2000 limit=2000 to continue.');
+  });
+
+  it('read_file rejects binary files', async () => {
+    fs.writeFileSync(path.join(workspaceRoot, 'binary.bin'), Buffer.from([0x61, 0x00, 0x62]));
+    const { readFile } = createTools(workspaceRoot);
+
+    const result = await readFile.invoke({ filePath: 'binary.bin' });
+
+    expect(result).to.equal('Error: file appears to be binary and cannot be read as text.');
+  });
+
+  it('read_file caps returned text by bytes', async () => {
+    fs.writeFileSync(path.join(workspaceRoot, 'long-line.txt'), 'x'.repeat(1024 * 1024 + 1000));
+    const { readFile } = createTools(workspaceRoot);
+
+    const result = await readFile.invoke({ filePath: 'long-line.txt' });
+
+    expect(Buffer.byteLength(result, 'utf8')).to.be.lessThan(1024 * 1024 + 500);
+    expect(result).to.contain('... (truncated)');
   });
 
   it('write_file creates missing parent directories', async () => {

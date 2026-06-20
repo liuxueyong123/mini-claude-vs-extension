@@ -49,11 +49,93 @@ function truncate(text: string, maxLen: number): string {
   return text.length > maxLen ? text.slice(0, maxLen) + '\n... (truncated)' : text;
 }
 
-function formatLinesWithNumbers(content: string, offset = 0, limit?: number): string {
+const DEFAULT_READ_LIMIT = 1000;
+const MAX_READ_LIMIT = 2000;
+const MAX_READ_BYTES = 1024 * 1024;
+const BINARY_SAMPLE_BYTES = 8192;
+const LARGE_FILE_BYTES = 1024 * 1024;
+const LARGE_FILE_LINES = 5000;
+
+function getReadLimit(limit?: number): number {
+  if (limit === undefined) return DEFAULT_READ_LIMIT;
+  return Math.min(limit, MAX_READ_LIMIT);
+}
+
+async function isBinaryFile(filePath: string): Promise<boolean> {
+  const handle = await fsAsync.open(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(BINARY_SAMPLE_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, BINARY_SAMPLE_BYTES, 0);
+    return buffer.subarray(0, bytesRead).includes(0);
+  } finally {
+    await handle.close();
+  }
+}
+
+function formatLinesWithNumbers(content: string, offset = 0, limit = DEFAULT_READ_LIMIT): string {
   const lines = content.split(/\r?\n/);
-  const selectedLines =
-    limit === undefined ? lines.slice(offset) : lines.slice(offset, offset + limit);
+  const selectedLines = lines.slice(offset, offset + limit);
   return selectedLines.map((line, index) => `${offset + index + 1}: ${line}`).join('\n');
+}
+
+function truncateToBytes(text: string, maxBytes: number): { text: string; truncated: boolean } {
+  if (Buffer.byteLength(text, 'utf-8') <= maxBytes) return { text, truncated: false };
+
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (Buffer.byteLength(text.slice(0, mid), 'utf-8') <= maxBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  return { text: text.slice(0, low), truncated: true };
+}
+
+function getReadMetadata(
+  content: string,
+  offset: number,
+  limit: number,
+  fileSize: number,
+  byteTruncated: boolean,
+): string {
+  const totalLines = content.split(/\r?\n/).length;
+  const startLine = totalLines === 0 ? 0 : Math.min(offset + 1, totalLines);
+  const endLine = Math.min(offset + limit, totalLines);
+  const isTruncated = endLine < totalLines || byteTruncated;
+  const nextLimit = Math.min(limit, MAX_READ_LIMIT);
+  const metadata = [`Showing lines ${startLine}-${endLine} of ${totalLines}.`];
+
+  if (isTruncated) {
+    metadata.unshift('... (truncated)');
+    metadata.push(`Use offset=${endLine} limit=${nextLimit} to continue.`);
+  }
+
+  if (fileSize > LARGE_FILE_BYTES || totalLines > LARGE_FILE_LINES) {
+    metadata.push('Large file detected. Consider grep with fileGlob before reading more.');
+  }
+
+  return metadata.join('\n');
+}
+
+function formatReadFileResult(
+  content: string,
+  offset: number,
+  limit: number,
+  fileSize: number,
+): string {
+  const numbered = formatLinesWithNumbers(content, offset, limit);
+  const visible = truncateToBytes(numbered, MAX_READ_BYTES);
+  return `${visible.text}\n\n${getReadMetadata(
+    content,
+    offset,
+    limit,
+    fileSize,
+    visible.truncated,
+  )}`;
 }
 
 type EditFileArgs = {
@@ -192,8 +274,12 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const readFile = tool(
     async ({ filePath, offset, limit }: { filePath: string; offset?: number; limit?: number }) => {
       const resolved = validatePath(workspaceRoot, filePath);
+      if (await isBinaryFile(resolved)) {
+        return 'Error: file appears to be binary and cannot be read as text.';
+      }
+      const stats = await fsAsync.stat(resolved);
       const content = await fsAsync.readFile(resolved, 'utf-8');
-      return formatLinesWithNumbers(content, offset, limit);
+      return formatReadFileResult(content, offset || 0, getReadLimit(limit), stats.size);
     },
     {
       name: 'read_file',
@@ -212,7 +298,7 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
           .int()
           .nonnegative()
           .optional()
-          .describe('Maximum number of lines to return. Omit to read all remaining lines'),
+          .describe('Maximum number of lines to return. Default 1000, hard max 2000'),
       }),
     },
   );
