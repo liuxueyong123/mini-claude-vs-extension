@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import { ChatAgent } from './agent/agent';
 import type { ToolConfirmCallback } from './agent/agent';
 import type { DeepSeekConfig } from './agent/deepseek';
-import { readReferencedFiles } from './agent/context';
 import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
@@ -118,7 +117,7 @@ function createAgent(webview: vscode.Webview): ChatAgent {
     });
   };
 
-  return new ChatAgent(agentConfig, readReferencedFiles, workspaceRoot, onToolConfirm);
+  return new ChatAgent(agentConfig, workspaceRoot, onToolConfirm);
 }
 
 async function handleMessage(message: WebviewCommand, webview: vscode.Webview): Promise<void> {
