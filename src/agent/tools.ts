@@ -150,6 +150,65 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
     },
   );
 
+  const editFile = tool(
+    async (
+      {
+        filePath,
+        oldString,
+        newString,
+        replaceAll,
+      }: { filePath: string; oldString: string; newString: string; replaceAll?: boolean },
+      config: RunnableConfig,
+    ) => {
+      if (onConfirm) {
+        const approved = await onConfirm(config.runId || '', 'edit_file', {
+          filePath,
+          oldString: oldString.slice(0, 200),
+          newString: newString.slice(0, 200),
+          replaceAll: replaceAll || false,
+        });
+        if (!approved) return 'User rejected this operation.';
+      }
+      const resolved = validatePath(workspaceRoot, filePath);
+      const content = await fsAsync.readFile(resolved, 'utf-8');
+
+      if (replaceAll) {
+        if (!content.includes(oldString)) {
+          return `Error: old_string not found in file.`;
+        }
+        const count = content.split(oldString).length - 1;
+        const updated = content.split(oldString).join(newString);
+        await fsAsync.writeFile(resolved, updated, 'utf-8');
+        return `File edited: ${path.relative(workspaceRoot, resolved)} (${count} replacements)`;
+      }
+
+      if (!content.includes(oldString)) {
+        return `Error: old_string not found in file. Consider using write_file instead.`;
+      }
+      const occurrences = content.split(oldString).length - 1;
+      if (occurrences > 1) {
+        return `Error: old_string is not unique (${occurrences} occurrences). Use replace_all option or provide a more specific string.`;
+      }
+      const updated = content.replace(oldString, newString);
+      await fsAsync.writeFile(resolved, updated, 'utf-8');
+      return `File edited: ${path.relative(workspaceRoot, resolved)} (1 replacement)`;
+    },
+    {
+      name: 'edit_file',
+      description:
+        'Replace a specific string in a file. The old_string must be unique in the file unless replace_all is set. Requires user confirmation.',
+      schema: z.object({
+        filePath: z.string().describe('Path to the file to edit'),
+        oldString: z.string().describe('Exact string to find and replace'),
+        newString: z.string().describe('String to replace with'),
+        replaceAll: z
+          .boolean()
+          .optional()
+          .describe('Replace all occurrences of old_string (default: false)'),
+      }),
+    },
+  );
+
   const executeCommand = tool(
     async ({ command, cwd }: { command: string; cwd?: string }, config: RunnableConfig) => {
       if (onConfirm) {
@@ -187,7 +246,7 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
     },
   );
 
-  return { readFile, searchCode, listDirectory, writeFile, executeCommand };
+  return { readFile, searchCode, listDirectory, writeFile, editFile, executeCommand };
 }
 
 // ============================================================
@@ -199,6 +258,7 @@ export type ToolName =
   | 'search_code'
   | 'list_directory'
   | 'write_file'
+  | 'edit_file'
   | 'execute_command';
 
-export const WRITE_TOOLS: ToolName[] = ['write_file', 'execute_command'];
+export const WRITE_TOOLS: ToolName[] = ['write_file', 'edit_file', 'execute_command'];
