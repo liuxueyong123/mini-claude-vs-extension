@@ -19,7 +19,14 @@ const PROTECTED_EXACT = new Set([
   'tsconfig.json',
 ]);
 
-const PROTECTED_PREFIXES = ['.git/', '.vscode/', '.codex/', '.claude/', '.agents/', '.mini-claude/'];
+const PROTECTED_PREFIXES = [
+  '.git/',
+  '.vscode/',
+  '.codex/',
+  '.claude/',
+  '.agents/',
+  '.mini-claude/',
+];
 
 const DANGEROUS_PATTERNS: RegExp[] = [
   /rm\s+-rf\s+\//,
