@@ -47,13 +47,12 @@ const App: React.FC = () => {
           updated[i] = {
             ...msg,
             blocks: msg.blocks.map((b) =>
-              b.type === 'tool-call' &&
+              b.type === 'permission-confirm' &&
               b.toolCallId === toolCallId &&
               b.status === 'awaiting_confirm'
                 ? {
                     ...b,
-                    status: approved ? ('running' as const) : ('error' as const),
-                    ...(approved ? {} : { result: 'Denied by user' }),
+                    status: approved ? ('approved' as const) : ('denied' as const),
                   }
                 : b,
             ),

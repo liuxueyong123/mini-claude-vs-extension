@@ -2,8 +2,8 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { Bubble, ThoughtChain } from '@ant-design/x';
 import { XMarkdown } from '@ant-design/x-markdown';
 import { Button, Space } from 'antd';
-import type { UIMessage, ThinkBlock, ToolCallBlock } from '../types';
-import { UserOutlined, CodeOutlined } from '@ant-design/icons';
+import type { UIMessage, ThinkBlock, ToolCallBlock, PermissionConfirmBlock } from '../types';
+import { UserOutlined, CodeOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import type { ContentBlock } from '../types';
 
 interface MessageBubbleProps {
@@ -15,11 +15,23 @@ function mapToolStatus(status: ToolCallBlock['status']): 'loading' | 'success' |
   switch (status) {
     case 'running':
     case 'pending':
-    case 'awaiting_confirm':
       return 'loading';
     case 'done':
       return 'success';
     case 'error':
+      return 'error';
+  }
+}
+
+function mapPermissionStatus(
+  status: PermissionConfirmBlock['status'],
+): 'loading' | 'success' | 'error' {
+  switch (status) {
+    case 'awaiting_confirm':
+      return 'loading';
+    case 'approved':
+      return 'success';
+    case 'denied':
       return 'error';
   }
 }
@@ -38,6 +50,7 @@ function formatArgs(args: Record<string, unknown>): string {
 function blockKey(b: ContentBlock, idx: number, msgId: string): string {
   if (b.type === 'think') return `${msgId}-${b.thinkBlockId}`;
   if (b.type === 'tool-call') return `${msgId}-${b.toolCallId}`;
+  if (b.type === 'permission-confirm') return `${msgId}-permission-${b.toolCallId}`;
   return `${msgId}-text-${idx}`;
 }
 
@@ -50,8 +63,8 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
 
   // Sync expandedKeys when blocks change:
-  // - text blocks and awaiting-confirm tool blocks → always expanded
-  // - awaiting_confirm → done/error/running → auto-collapse
+  // - text blocks and awaiting permission blocks → always expanded
+  // - awaiting_confirm → approved/denied → auto-collapse
   // - manually expanded blocks are untouched
   useEffect(() => {
     const prev = prevBlocksRef.current;
@@ -61,11 +74,11 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
     blocks.forEach((b, i) => {
       const key = blockKey(b, i, message.id);
       if (b.type === 'text') toAdd.push(key);
-      if (b.type === 'tool-call') {
+      if (b.type === 'permission-confirm') {
         if (b.status === 'awaiting_confirm') toAdd.push(key);
         const p = prev[i];
         if (
-          p?.type === 'tool-call' &&
+          p?.type === 'permission-confirm' &&
           p.status === 'awaiting_confirm' &&
           b.status !== 'awaiting_confirm'
         ) {
@@ -157,12 +170,24 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
         };
       }
       if (b.type === 'tool-call') {
-        const isAwaiting = b.status === 'awaiting_confirm';
         return {
           key: blockKey(b, idx, message.id),
           title: b.toolName,
           description: formatArgs(b.args),
           status: mapToolStatus(b.status),
+          content: b.result || '',
+          collapsible: true,
+          blink: b.status === 'running',
+        };
+      }
+      if (b.type === 'permission-confirm') {
+        const isAwaiting = b.status === 'awaiting_confirm';
+        return {
+          key: blockKey(b, idx, message.id),
+          title: `Permission required: ${b.toolName}`,
+          icon: <SafetyCertificateOutlined />,
+          description: formatArgs(b.args),
+          status: mapPermissionStatus(b.status),
           content: isAwaiting ? (
             <Space style={{ padding: '4px 0' }}>
               <Button size="small" type="primary" onClick={() => onToolConfirm(b.toolCallId, true)}>
@@ -173,10 +198,10 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onToolConfirm })
               </Button>
             </Space>
           ) : (
-            b.result || ''
+            b.status === 'approved' ? 'Permission approved.' : 'Permission denied.'
           ),
           collapsible: true,
-          blink: b.status === 'running',
+          blink: isAwaiting,
         };
       }
       return {

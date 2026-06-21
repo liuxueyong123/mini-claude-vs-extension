@@ -1,12 +1,10 @@
 import * as vscode from 'vscode';
 import { ChatAgent } from './agent/agent';
-import type { ToolConfirmCallback } from './agent/agent';
 import type { DeepSeekConfig } from './agent/deepseek';
 import { configureLangSmith } from './agent/deepseek';
 import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
-export { createTools } from './agent/tools';
 export {
   decideFilePermission,
   decideCommandPermission,
@@ -14,6 +12,11 @@ export {
   isProtectedPath,
   isDangerousCommand,
 } from './agent/permissions';
+export {
+  reviewToolCalls,
+  createDeniedToolMessage,
+  resolveToolCallsForExecution,
+} from './agent/permissionReview';
 export { buildSystemPrompt } from './agent/systemPrompt';
 export { scanProject } from './agent/projectScanner';
 export {
@@ -30,10 +33,7 @@ const CONFIRM_TIMEOUT_MS = 60_000;
 let panel: vscode.WebviewPanel | undefined;
 let agent: ChatAgent | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
-const pendingConfirms: Map<
-  string,
-  { resolve: (v: boolean) => void; timeout: ReturnType<typeof setTimeout> }
-> = new Map();
+const pendingConfirms: Map<string, { timeout: ReturnType<typeof setTimeout> }> = new Map();
 
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel('mini-claude');
@@ -62,7 +62,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   newPanel.webview.html = getWebviewHtml(newPanel.webview, context);
 
   try {
-    agent = createAgent(newPanel.webview);
+    agent = createAgent();
   } catch (error: unknown) {
     outputChannel?.appendLine(
       `[ERROR] createAgent: ${error instanceof Error ? error.message : String(error)}`,
@@ -92,7 +92,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
         e.affectsConfiguration('mini-claude.langsmithApiKey')
       ) {
         try {
-          agent = createAgent(newPanel.webview);
+          agent = createAgent();
         } catch (error: unknown) {
           outputChannel?.appendLine(
             `[ERROR] config change createAgent: ${error instanceof Error ? error.message : String(error)}`,
@@ -111,7 +111,7 @@ function createChatPanel(context: vscode.ExtensionContext): vscode.WebviewPanel 
   return newPanel;
 }
 
-function createAgent(webview: vscode.Webview): ChatAgent {
+function createAgent(): ChatAgent {
   const config = vscode.workspace.getConfiguration('mini-claude');
   const apiKey = config.get<string>('deepseekApiKey', '');
   const agentConfig: DeepSeekConfig = { apiKey };
@@ -126,36 +126,19 @@ function createAgent(webview: vscode.Webview): ChatAgent {
     endpoint: config.get<string>('langsmithEndpoint', ''),
   });
 
-  const onToolConfirm: ToolConfirmCallback = (toolCallId, toolName, args) => {
-    post(webview, {
-      type: ExtensionEventType.ToolCallConfirm,
-      toolCallId,
-      toolName,
-      args,
-      message: `Allow ${toolName}?`,
-    });
-
-    return new Promise<boolean>((resolve) => {
-      const timeout = setTimeout(() => {
-        pendingConfirms.delete(toolCallId);
-        outputChannel?.appendLine(`[WARN] Tool confirm timeout: ${toolName} ${toolCallId}`);
-        resolve(false);
-      }, CONFIRM_TIMEOUT_MS);
-      pendingConfirms.set(toolCallId, { resolve, timeout });
-    });
-  };
-
-  return new ChatAgent(agentConfig, workspaceRoot, onToolConfirm);
+  return new ChatAgent(agentConfig, workspaceRoot);
 }
 
 async function handleMessage(message: WebviewCommand, webview: vscode.Webview): Promise<void> {
-  // 工具确认响应：resolved promise to unblock agent
   if (message.type === WebviewCommandType.ToolConfirmResponse) {
     const entry = pendingConfirms.get(message.toolCallId);
     if (entry) {
       clearTimeout(entry.timeout);
       pendingConfirms.delete(message.toolCallId);
-      entry.resolve(message.approved);
+      const currentAgent = agent;
+      if (currentAgent) {
+        await forwardAgentEvents(currentAgent.resumeToolConfirm({ approved: message.approved }), webview);
+      }
     }
     return;
   }
@@ -196,61 +179,7 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
   }
 
   try {
-    for await (const event of currentAgent.streamResponse(text)) {
-      switch (event.type) {
-        case 'token':
-          post(webview, {
-            type: ExtensionEventType.TokenDelta,
-            messageId: 'current',
-            token: event.token!,
-          });
-          break;
-        case 'reasoning':
-          post(webview, {
-            type: ExtensionEventType.ReasoningDelta,
-            messageId: 'current',
-            token: event.token!,
-            thinkBlockId: event.thinkBlockId || 'block-0',
-          });
-          break;
-        case 'complete':
-          post(webview, {
-            type: ExtensionEventType.MessageComplete,
-            messageId: event.messageId!,
-            fullText: event.fullText!,
-          });
-          break;
-        case 'status':
-          post(webview, { type: ExtensionEventType.AgentStatus, status: event.status! });
-          break;
-        case 'tool-start':
-          post(webview, {
-            type: ExtensionEventType.ToolCallStart,
-            toolCallId: event.toolCallId!,
-            toolName: event.toolName!,
-            args: event.toolArgs || {},
-          });
-          break;
-        case 'tool-result':
-          post(webview, {
-            type: ExtensionEventType.ToolCallResult,
-            toolCallId: event.toolCallId!,
-            toolName: event.toolName!,
-            result: event.toolResult || '',
-            success: event.toolSuccess || false,
-          });
-          break;
-        case 'tool-confirm':
-          post(webview, {
-            type: ExtensionEventType.ToolCallConfirm,
-            toolCallId: event.toolCallId!,
-            toolName: event.toolName!,
-            args: event.toolArgs || {},
-            message: `Allow ${event.toolName}?`,
-          });
-          break;
-      }
-    }
+    await forwardAgentEvents(currentAgent.streamResponse(text), webview);
   } catch (error: unknown) {
     outputChannel?.appendLine(
       `[ERROR] Agent stream: ${error instanceof Error ? error.message : String(error)}`,
@@ -260,6 +189,94 @@ async function handleMessage(message: WebviewCommand, webview: vscode.Webview): 
       message: 'An error occurred while processing your request.',
     });
   }
+}
+
+async function forwardAgentEvents(
+  events: AsyncGenerator<import('./agent/agent').StreamEvent>,
+  webview: vscode.Webview,
+): Promise<void> {
+  for await (const event of events) {
+    switch (event.type) {
+      case 'token':
+        post(webview, {
+          type: ExtensionEventType.TokenDelta,
+          messageId: 'current',
+          token: event.token!,
+        });
+        break;
+      case 'reasoning':
+        post(webview, {
+          type: ExtensionEventType.ReasoningDelta,
+          messageId: 'current',
+          token: event.token!,
+          thinkBlockId: event.thinkBlockId || 'block-0',
+        });
+        break;
+      case 'complete':
+        post(webview, {
+          type: ExtensionEventType.MessageComplete,
+          messageId: event.messageId!,
+          fullText: event.fullText!,
+        });
+        break;
+      case 'status':
+        post(webview, { type: ExtensionEventType.AgentStatus, status: event.status! });
+        break;
+      case 'tool-start':
+        post(webview, {
+          type: ExtensionEventType.ToolCallStart,
+          toolCallId: event.toolCallId!,
+          toolName: event.toolName!,
+          args: event.toolArgs || {},
+        });
+        break;
+      case 'tool-result':
+        post(webview, {
+          type: ExtensionEventType.ToolCallResult,
+          toolCallId: event.toolCallId!,
+          toolName: event.toolName!,
+          result: event.toolResult || '',
+          success: event.toolSuccess || false,
+        });
+        break;
+      case 'tool-confirm':
+        postToolConfirm(webview, event);
+        break;
+    }
+  }
+}
+
+function postToolConfirm(
+  webview: vscode.Webview,
+  event: import('./agent/agent').StreamEvent,
+): void {
+  const toolCallId = event.toolCallId!;
+  const toolName = event.toolName!;
+  post(webview, {
+    type: ExtensionEventType.ToolCallConfirm,
+    toolCallId,
+    toolName,
+    args: event.toolArgs || {},
+    message: `Allow ${toolName}?`,
+  });
+
+  const existing = pendingConfirms.get(toolCallId);
+  if (existing) clearTimeout(existing.timeout);
+
+  const timeout = setTimeout(() => {
+    pendingConfirms.delete(toolCallId);
+    outputChannel?.appendLine(`[WARN] Tool confirm timeout: ${toolName} ${toolCallId}`);
+    const currentAgent = agent;
+    if (!currentAgent) return;
+    forwardAgentEvents(currentAgent.resumeToolConfirm({ approved: false }), webview).catch(
+      (error: unknown) => {
+        outputChannel?.appendLine(
+          `[ERROR] resume timeout: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      },
+    );
+  }, CONFIRM_TIMEOUT_MS);
+  pendingConfirms.set(toolCallId, { timeout });
 }
 
 function post(webview: vscode.Webview, event: ExtensionEvent): void {

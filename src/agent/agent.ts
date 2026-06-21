@@ -1,8 +1,10 @@
 import {
   StateGraph,
   Annotation,
+  Command,
   START,
   END,
+  interrupt,
   messagesStateReducer,
   REMOVE_ALL_MESSAGES,
 } from '@langchain/langgraph';
@@ -13,6 +15,10 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { Runnable } from '@langchain/core/runnables';
 import { createDeepSeekModel, DeepSeekConfig, createFlashModel } from './deepseek';
 import { createTools } from './tools';
+import {
+  resolveToolCallsForExecution,
+} from './permissionReview';
+import type { PendingToolApproval, ReviewToolCall } from './permissionReview';
 import { scanProject } from './projectScanner';
 import { buildSystemPrompt } from './systemPrompt';
 import {
@@ -58,14 +64,7 @@ export interface StreamEvent {
   thinkBlockId?: string;
 }
 
-// ============================================================
-// 确认回调
-// ============================================================
-export type ToolConfirmCallback = (
-  toolCallId: string,
-  toolName: string,
-  args: Record<string, unknown>,
-) => Promise<boolean>;
+export type ToolConfirmResume = { approved?: boolean };
 
 // ============================================================
 // ChatAgent
@@ -74,7 +73,6 @@ export class ChatAgent {
   private messages: BaseMessage[] = [];
   private config: DeepSeekConfig;
   private model: Runnable;
-  private onToolConfirm?: ToolConfirmCallback;
   private workspaceRoot: string;
   private systemPromptPromise?: Promise<string>;
   private currentToolRunId = '';
@@ -86,15 +84,11 @@ export class ChatAgent {
   private flashModel: ChatOpenAI;
   private threadId: string;
 
-  constructor(config: DeepSeekConfig, workspaceRoot?: string, onToolConfirm?: ToolConfirmCallback) {
+  constructor(config: DeepSeekConfig, workspaceRoot?: string) {
     this.config = config;
     this.workspaceRoot = workspaceRoot || process.cwd();
-    this.onToolConfirm = onToolConfirm
-      ? (toolCallId, toolName, args) =>
-          onToolConfirm(this.currentToolRunId || toolCallId, toolName, args)
-      : undefined;
 
-    const tools = createTools(this.workspaceRoot, this.onToolConfirm);
+    const tools = createTools(this.workspaceRoot);
     const toolList = Object.values(tools);
     const toolNode = new ToolNode(toolList);
 
@@ -108,6 +102,9 @@ export class ChatAgent {
         const response = await this.model.invoke(state.messages);
         return { messages: [response] };
       })
+      .addNode('permission_review', async (state) => this.reviewPermissions(state.messages), {
+        ends: ['tools', 'agent'],
+      })
       .addNode('tools', toolNode)
       .addEdge(START, 'agent')
       .addConditionalEdges(
@@ -119,14 +116,52 @@ export class ChatAgent {
             AIMessage.isInstance(lastMsg) &&
             (lastMsg as AIMessage).tool_calls?.length
           ) {
-            return 'tools';
+            return 'permission_review';
           }
           return '__end__';
         },
-        { tools: 'tools', __end__: END },
+        { permission_review: 'permission_review', __end__: END },
       )
       .addEdge('tools', 'agent')
       .compile({ checkpointer: this.checkpointer });
+  }
+
+  private copyAiMessageWithToolCalls(message: AIMessage, toolCalls: ReviewToolCall[]): AIMessage {
+    return new AIMessage({
+      id: message.id,
+      content: message.content,
+      additional_kwargs: message.additional_kwargs,
+      response_metadata: message.response_metadata,
+      tool_calls: toolCalls,
+    });
+  }
+
+  private async reviewPermissions(messages: BaseMessage[]) {
+    const lastMsg = messages.at(-1);
+    if (!lastMsg || !AIMessage.isInstance(lastMsg) || !lastMsg.tool_calls?.length) {
+      return new Command({ goto: 'agent' });
+    }
+
+    const toolCalls = lastMsg.tool_calls as ReviewToolCall[];
+    const review = await resolveToolCallsForExecution(
+      this.workspaceRoot,
+      toolCalls,
+      (approval) => interrupt<PendingToolApproval, ToolConfirmResume>(approval),
+    );
+
+    if (review.executableToolCalls.length > 0) {
+      return new Command({
+        goto: 'tools',
+        update: {
+          messages: [
+            this.copyAiMessageWithToolCalls(lastMsg, toolCalls),
+            ...review.deniedMessages,
+          ],
+        },
+      });
+    }
+
+    return new Command({ goto: 'agent', update: { messages: review.deniedMessages } });
   }
 
   private async buildApiMessages(userText: string): Promise<BaseMessage[]> {
@@ -157,76 +192,20 @@ export class ChatAgent {
 
     const userMessageObj = new HumanMessage(userText);
     const assistantId = generateId();
-    let fullText = '';
-    let hasContent = false;
-
     const streamConfig = {
       configurable: { thread_id: this.threadId },
       version: 'v2' as const,
     };
 
     try {
-      const eventStream = this.graph.streamEvents({ messages: apiMessages }, streamConfig);
+      const result = yield* this.streamGraphEvents({ messages: apiMessages }, streamConfig);
+      if (result.interrupted) return;
 
-      for await (const event of eventStream) {
-        if (event.event === 'on_chat_model_stream') {
-          const chunk = event.data?.chunk;
-          if (!chunk) continue;
+      const finalContent = result.hasContent ? result.fullText : '(No response)';
+      yield { type: 'complete', messageId: assistantId, fullText: finalContent };
+      yield { type: 'status', status: 'idle' };
 
-          const reasoning =
-            chunk.additional_kwargs?.reasoning_content ||
-            ((chunk as Record<string, unknown>).reasoning_content as string | undefined);
-          if (typeof reasoning === 'string' && reasoning) {
-            yield {
-              type: 'reasoning',
-              token: reasoning,
-              thinkBlockId: `block-${this.thinkBlockIndex}`,
-            };
-          }
-
-          const content = typeof chunk.content === 'string' ? chunk.content : '';
-          if (content) {
-            hasContent = true;
-            fullText += content;
-            yield { type: 'token', token: content };
-          }
-        } else if (event.event === 'on_tool_start') {
-          this.currentToolRunId = event.run_id;
-          yield {
-            type: 'tool-start',
-            toolCallId: event.run_id,
-            toolName: event.name as string,
-            toolArgs:
-              ((event.data as Record<string, unknown>)?.input as Record<string, unknown>) || {},
-          };
-        } else if (event.event === 'on_tool_end') {
-          this.currentToolRunId = '';
-          this.thinkBlockIndex++;
-          const output = (event.data as Record<string, unknown>)?.output;
-          yield {
-            type: 'tool-result',
-            toolCallId: event.run_id,
-            toolName: event.name as string,
-            toolResult:
-              typeof output === 'object' ? JSON.stringify(output, null, 2) : String(output || ''),
-            toolSuccess: true,
-          };
-        } else if (event.event === 'on_tool_error') {
-          this.currentToolRunId = '';
-          this.thinkBlockIndex++;
-          const error = (event.data as Record<string, unknown>)?.error;
-          yield {
-            type: 'tool-result',
-            toolCallId: event.run_id,
-            toolName: event.name as string,
-            toolResult:
-              typeof error === 'object'
-                ? JSON.stringify(error, null, 2)
-                : String(error || 'Tool execution failed'),
-            toolSuccess: false,
-          };
-        }
-      }
+      await this.syncMessages(userMessageObj, finalContent);
     } catch (error: unknown) {
       console.error(
         '[ChatAgent] Stream error:',
@@ -240,12 +219,138 @@ export class ChatAgent {
       yield { type: 'status', status: 'idle' };
       return;
     }
+  }
 
-    const finalContent = hasContent ? fullText : '(No response)';
-    yield { type: 'complete', messageId: assistantId, fullText: finalContent };
-    yield { type: 'status', status: 'idle' };
+  async *resumeToolConfirm(resume: ToolConfirmResume): AsyncGenerator<StreamEvent> {
+    yield { type: 'status', status: 'thinking' };
+    this.thinkBlockIndex = 0;
 
-    // Sync this.messages from checkpointer (compression already handled before graph)
+    const assistantId = generateId();
+    const streamConfig = {
+      configurable: { thread_id: this.threadId },
+      version: 'v2' as const,
+    };
+
+    try {
+      const result = yield* this.streamGraphEvents(new Command({ resume }), streamConfig);
+      if (result.interrupted) return;
+
+      const finalContent = result.hasContent ? result.fullText : '(No response)';
+      yield { type: 'complete', messageId: assistantId, fullText: finalContent };
+      yield { type: 'status', status: 'idle' };
+
+      await this.syncMessages(undefined, finalContent);
+    } catch (error: unknown) {
+      console.error(
+        '[ChatAgent] Resume error:',
+        error instanceof Error ? error.message : String(error),
+      );
+      yield {
+        type: 'complete',
+        messageId: assistantId,
+        fullText: 'Error: An error occurred while resuming tool confirmation.',
+      };
+      yield { type: 'status', status: 'idle' };
+    }
+  }
+
+  private async *streamGraphEvents(
+    input: unknown,
+    streamConfig: { configurable: { thread_id: string }; version: 'v2' },
+  ): AsyncGenerator<StreamEvent, { fullText: string; hasContent: boolean; interrupted: boolean }> {
+    let fullText = '';
+    let hasContent = false;
+    const eventStream = this.graph.streamEvents(input, streamConfig);
+
+    for await (const event of eventStream) {
+      const interruptValue = this.getInterruptValue(event);
+      if (interruptValue) {
+        yield {
+          type: 'tool-confirm',
+          toolCallId: interruptValue.toolCallId,
+          toolName: interruptValue.toolName,
+          toolArgs: interruptValue.args,
+        };
+        yield { type: 'status', status: 'idle' };
+        return { fullText, hasContent, interrupted: true };
+      }
+
+      if (event.event === 'on_chat_model_stream') {
+        const chunk = event.data?.chunk;
+        if (!chunk) continue;
+
+        const reasoning =
+          chunk.additional_kwargs?.reasoning_content ||
+          ((chunk as Record<string, unknown>).reasoning_content as string | undefined);
+        if (typeof reasoning === 'string' && reasoning) {
+          yield {
+            type: 'reasoning',
+            token: reasoning,
+            thinkBlockId: `block-${this.thinkBlockIndex}`,
+          };
+        }
+
+        const content = typeof chunk.content === 'string' ? chunk.content : '';
+        if (content) {
+          hasContent = true;
+          fullText += content;
+          yield { type: 'token', token: content };
+        }
+      } else if (event.event === 'on_tool_start') {
+        this.currentToolRunId = event.run_id;
+        yield {
+          type: 'tool-start',
+          toolCallId: event.run_id,
+          toolName: event.name as string,
+          toolArgs:
+            ((event.data as Record<string, unknown>)?.input as Record<string, unknown>) || {},
+        };
+      } else if (event.event === 'on_tool_end') {
+        this.currentToolRunId = '';
+        this.thinkBlockIndex++;
+        const output = (event.data as Record<string, unknown>)?.output;
+        yield {
+          type: 'tool-result',
+          toolCallId: event.run_id,
+          toolName: event.name as string,
+          toolResult:
+            typeof output === 'object' ? JSON.stringify(output, null, 2) : String(output || ''),
+          toolSuccess: true,
+        };
+      } else if (event.event === 'on_tool_error') {
+        this.currentToolRunId = '';
+        this.thinkBlockIndex++;
+        const error = (event.data as Record<string, unknown>)?.error;
+        yield {
+          type: 'tool-result',
+          toolCallId: event.run_id,
+          toolName: event.name as string,
+          toolResult:
+            typeof error === 'object'
+              ? JSON.stringify(error, null, 2)
+              : String(error || 'Tool execution failed'),
+          toolSuccess: false,
+        };
+      }
+    }
+
+    return { fullText, hasContent, interrupted: false };
+  }
+
+  private getInterruptValue(event: unknown): PendingToolApproval | undefined {
+    const data = (event as { data?: Record<string, unknown> }).data;
+    const chunk = data?.chunk as Record<string, unknown> | undefined;
+    const output = data?.output as Record<string, unknown> | undefined;
+    const interrupts =
+      (chunk?.__interrupt__ as Array<{ value?: PendingToolApproval }> | undefined) ||
+      (output?.__interrupt__ as Array<{ value?: PendingToolApproval }> | undefined);
+    return interrupts?.[0]?.value;
+  }
+
+  private async syncMessages(
+    userMessageObj: HumanMessage | undefined,
+    finalContent: string,
+  ): Promise<void> {
     try {
       const state = await this.graph.getState({
         configurable: { thread_id: this.threadId },
@@ -253,13 +358,15 @@ export class ChatAgent {
       const msgs: BaseMessage[] = state?.values?.messages ?? [];
       if (msgs.length > 0) {
         this.messages = msgs.filter((m) => !SystemMessage.isInstance(m));
-      } else {
+      } else if (userMessageObj) {
         this.messages.push(userMessageObj);
         this.messages.push(new AIMessage(finalContent));
       }
     } catch {
-      this.messages.push(userMessageObj);
-      this.messages.push(new AIMessage(finalContent));
+      if (userMessageObj) {
+        this.messages.push(userMessageObj);
+        this.messages.push(new AIMessage(finalContent));
+      }
     }
   }
 

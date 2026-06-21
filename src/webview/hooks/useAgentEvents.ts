@@ -152,13 +152,31 @@ export function useAgentEvents(setMessages: SetMessages, setIsAgentThinking: Set
         }
 
         case ExtensionEventType.ToolCallConfirm: {
-          updateLastBlocks((blocks) =>
-            blocks.map((b) =>
-              b.type === 'tool-call' && b.toolCallId === msg.toolCallId
-                ? { ...b, status: 'awaiting_confirm' as const }
-                : b,
-            ),
-          );
+          updateLastBlocks((blocks) => {
+            const hasConfirmBlock = blocks.some(
+              (b) => b.type === 'permission-confirm' && b.toolCallId === msg.toolCallId,
+            );
+            if (hasConfirmBlock) {
+              return blocks.map((b) =>
+                b.type === 'permission-confirm' && b.toolCallId === msg.toolCallId
+                  ? { ...b, status: 'awaiting_confirm' as const }
+                  : b,
+              );
+            }
+
+            return [
+              ...blocks.map((b) =>
+                b.type === 'think' || b.type === 'text' ? { ...b, isStreaming: false } : b,
+              ),
+              {
+                type: 'permission-confirm' as const,
+                toolCallId: msg.toolCallId,
+                toolName: msg.toolName,
+                args: msg.args,
+                status: 'awaiting_confirm' as const,
+              },
+            ];
+          });
           break;
         }
       }

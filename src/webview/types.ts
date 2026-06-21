@@ -20,10 +20,18 @@ export interface ToolCallBlock {
   toolName: string;
   args: Record<string, unknown>;
   result?: string;
-  status: 'pending' | 'running' | 'done' | 'error' | 'awaiting_confirm';
+  status: 'pending' | 'running' | 'done' | 'error';
 }
 
-export type ContentBlock = ThinkBlock | TextBlock | ToolCallBlock;
+export interface PermissionConfirmBlock {
+  type: 'permission-confirm';
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  status: 'awaiting_confirm' | 'approved' | 'denied';
+}
+
+export type ContentBlock = ThinkBlock | TextBlock | ToolCallBlock | PermissionConfirmBlock;
 
 // ============================================================
 // UIMessage — UI 层消息
