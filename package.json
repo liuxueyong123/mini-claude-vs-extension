@@ -114,6 +114,7 @@
     "@langchain/core": "^1.2.0",
     "@langchain/langgraph": "^1.4.4",
     "@langchain/openai": "^1.5.0",
+    "@modelcontextprotocol/client": "2.0.0-alpha.2",
     "antd": "^6.4.4",
     "glob": "^13.0.6",
     "react": "^19.2.7",

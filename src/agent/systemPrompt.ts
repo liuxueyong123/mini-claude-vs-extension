@@ -9,7 +9,11 @@ export interface ProjectSnapshot {
   userInstructions: string;
 }
 
-export function buildSystemPrompt(snapshot: ProjectSnapshot, memoriesText?: string): string {
+export function buildSystemPrompt(
+  snapshot: ProjectSnapshot,
+  memoriesText?: string,
+  mcpSectionText?: string,
+): string {
   const sections = [
     buildRoleSection(),
     buildGeneralRulesSection(),
@@ -18,6 +22,9 @@ export function buildSystemPrompt(snapshot: ProjectSnapshot, memoriesText?: stri
   ];
   if (memoriesText) {
     sections.push(memoriesText);
+  }
+  if (mcpSectionText) {
+    sections.push(mcpSectionText);
   }
   return sections.join('\n\n');
 }

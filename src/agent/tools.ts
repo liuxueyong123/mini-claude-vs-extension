@@ -474,7 +474,8 @@ export type ToolName =
   | 'write_file'
   | 'edit_file'
   | 'execute_command'
-  | 'save_memory';
+  | 'save_memory'
+  | 'read_mcp_resource';
 
 export const WRITE_TOOLS: ToolName[] = [
   'write_file',

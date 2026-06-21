@@ -63,6 +63,16 @@ export async function decideToolPermission(
   toolCall: ReviewToolCall,
 ): Promise<PermissionDecision> {
   const args = toolCall.args;
+
+  // MCP tools (prefix mcp_): require user confirmation
+  if (toolCall.name.startsWith('mcp_')) {
+    return {
+      action: 'ask',
+      reason: `MCP tool: ${toolCall.name}`,
+      confirmArgs: truncateArgs(args),
+    };
+  }
+
   switch (toolCall.name) {
     case 'read_file':
       return decideFilePermission(workspaceRoot, 'read', String(args.filePath || ''));
@@ -106,6 +116,8 @@ export async function decideToolPermission(
         '.mini-claude/memory/',
         truncateArgs(args),
       );
+    case 'read_mcp_resource':
+      return { action: 'allow' };
     default:
       return { action: 'allow' };
   }

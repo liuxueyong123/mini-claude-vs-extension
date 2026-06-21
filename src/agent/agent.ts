@@ -21,6 +21,18 @@ import { scanProject } from './projectScanner';
 import { buildSystemPrompt } from './systemPrompt';
 import { loadMemories } from './memory';
 import {
+  loadMcpConfig,
+  connectMcpServers,
+  discoverMcpTools,
+  discoverMcpResources,
+  createReadResourceTool,
+  closeMcpConnections,
+  buildMcpSystemPromptSection,
+  type McpConnection,
+  type McpResourceInfo,
+} from './mcp';
+import type { StructuredTool } from '@langchain/core/tools';
+import {
   compressMessages,
   COMPRESSION_SKIPPED,
   COMPRESSION_TURNS,
@@ -71,30 +83,54 @@ export type ToolConfirmResume = { approved?: boolean };
 export class ChatAgent {
   private messages: BaseMessage[] = [];
   private config: DeepSeekConfig;
-  private model: Runnable;
+  private model!: Runnable;
   private workspaceRoot: string;
   private systemPromptPromise?: Promise<string>;
   private currentToolRunId = '';
   private thinkBlockIndex = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private graph: any;
+  private graph?: any;
   private checkpointer: MemorySaver;
   private flashModel: ChatOpenAI;
   private threadId: string;
+  private initialized = false;
+  private initPromise: Promise<void>;
+  private mcpConnections: McpConnection[] = [];
+  private mcpResources: McpResourceInfo[] = [];
+  private mcpToolMap: Record<string, StructuredTool> = {};
 
   constructor(config: DeepSeekConfig, workspaceRoot?: string) {
     this.config = config;
     this.workspaceRoot = workspaceRoot || process.cwd();
-
-    const tools = createTools(this.workspaceRoot);
-    const toolList = Object.values(tools);
-    const toolNode = new ToolNode(toolList);
-
-    this.model = createDeepSeekModel(config).bindTools(toolList);
     this.flashModel = createFlashModel(config);
     this.checkpointer = new MemorySaver();
     this.threadId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.initPromise = this.ensureInitialized().catch(() => {
+      this.initialized = false;
+    });
+  }
+
+  private async ensureInitialized(): Promise<void> {
+    if (this.initialized) return;
+
+    // 初始化 MCP
+    const mcpConfig = await loadMcpConfig(this.workspaceRoot);
+    if (mcpConfig) {
+      this.mcpConnections = await connectMcpServers(mcpConfig);
+      this.mcpToolMap = await discoverMcpTools(this.mcpConnections);
+      this.mcpResources = await discoverMcpResources(this.mcpConnections);
+      const readResource = createReadResourceTool(this.mcpConnections);
+      this.mcpToolMap['read_mcp_resource'] = readResource;
+    }
+
+    // 构建工具列表（内置 + MCP）
+    const builtinTools = createTools(this.workspaceRoot);
+    const allTools = { ...builtinTools, ...this.mcpToolMap };
+    const toolList = Object.values(allTools);
+    const toolNode = new ToolNode(toolList);
+
+    this.model = createDeepSeekModel(this.config).bindTools(toolList);
 
     this.graph = new StateGraph(AgentState)
       .addNode('agent', async (state) => {
@@ -123,6 +159,8 @@ export class ChatAgent {
       )
       .addEdge('tools', 'agent')
       .compile({ checkpointer: this.checkpointer });
+
+    this.initialized = true;
   }
 
   private copyAiMessageWithToolCalls(message: AIMessage, toolCalls: ReviewToolCall[]): AIMessage {
@@ -170,17 +208,20 @@ export class ChatAgent {
   private async getSystemPrompt(): Promise<string> {
     if (!this.systemPromptPromise) {
       this.systemPromptPromise = (async () => {
+        await this.initPromise;
         const [snapshot, memoriesText] = await Promise.all([
           scanProject(this.workspaceRoot),
           loadMemories(this.workspaceRoot),
         ]);
-        return buildSystemPrompt(snapshot, memoriesText);
+        const mcpSection = buildMcpSystemPromptSection(this.mcpToolMap, this.mcpResources);
+        return buildSystemPrompt(snapshot, memoriesText, mcpSection);
       })();
     }
     return this.systemPromptPromise;
   }
 
   async *streamResponse(userText: string): AsyncGenerator<StreamEvent> {
+    await this.initPromise;
     yield { type: 'status', status: 'thinking' };
     this.thinkBlockIndex = 0;
 
@@ -222,6 +263,7 @@ export class ChatAgent {
   }
 
   async *resumeToolConfirm(resume: ToolConfirmResume): AsyncGenerator<StreamEvent> {
+    await this.initPromise;
     yield { type: 'status', status: 'thinking' };
     this.thinkBlockIndex = 0;
 
@@ -396,6 +438,13 @@ export class ChatAgent {
   clear(): void {
     this.messages = [];
     this.threadId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.systemPromptPromise = undefined;
+    this.initialized = false;
+    closeMcpConnections(this.mcpConnections).catch(() => {});
+    this.mcpConnections = [];
+    this.mcpToolMap = {};
+    this.mcpResources = [];
+    this.initPromise = this.ensureInitialized();
   }
 
   get messageCount(): number {
