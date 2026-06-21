@@ -7,6 +7,13 @@ import type { WebviewCommand, ExtensionEvent } from './shared/protocol';
 import { ExtensionEventType, WebviewCommandType } from './shared/protocol';
 
 export { createTools } from './agent/tools';
+export {
+  decideFilePermission,
+  decideCommandPermission,
+  isSecretPath,
+  isProtectedPath,
+  isDangerousCommand,
+} from './agent/permissions';
 export { buildSystemPrompt } from './agent/systemPrompt';
 export { scanProject } from './agent/projectScanner';
 export {

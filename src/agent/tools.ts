@@ -5,45 +5,14 @@ import * as path from 'path';
 import * as fsAsync from 'fs/promises';
 import { exec, execFile } from 'child_process';
 import { glob as globFiles } from 'glob';
-
-// ============================================================
-// 安全校验
-// ============================================================
-
-function validatePath(workspaceRoot: string, targetPath: string): string {
-  const normalized = path.normalize(targetPath);
-  if (normalized.includes('..')) {
-    throw new Error(`Path traversal rejected: ${targetPath}`);
-  }
-  const resolved = path.isAbsolute(normalized)
-    ? normalized
-    : path.resolve(workspaceRoot, normalized);
-  if (
-    resolved !== path.resolve(workspaceRoot) &&
-    !resolved.startsWith(path.resolve(workspaceRoot) + path.sep)
-  ) {
-    throw new Error(`Path outside workspace: ${targetPath}`);
-  }
-  return resolved;
-}
-
-const DANGEROUS_PATTERNS: RegExp[] = [
-  /rm\s+-rf\s+\//,
-  /sudo\b/,
-  /chmod\s+777/,
-  />\s*\/dev\//,
-  /mkfs/,
-  /dd\s+if=/,
-  /:\(\)\s*\{/, // fork bomb
-];
-
-function validateCommand(command: string): void {
-  for (const pattern of DANGEROUS_PATTERNS) {
-    if (pattern.test(command)) {
-      throw new Error(`Dangerous command rejected: ${command.slice(0, 60)}`);
-    }
-  }
-}
+import {
+  decideCommandPermission,
+  decideFilePermission,
+  formatPermissionDenied,
+  isSecretPath,
+  resolveWorkspacePath,
+} from './permissions';
+import type { PermissionDecision } from './permissions';
 
 function truncate(text: string, maxLen: number): string {
   return text.length > maxLen ? text.slice(0, maxLen) + '\n... (truncated)' : text;
@@ -190,6 +159,13 @@ function getEditConfirmArgs(args: EditFileArgs): Record<string, unknown> {
   };
 }
 
+function getWriteConfirmArgs(filePath: string, content: string): Record<string, unknown> {
+  return {
+    filePath,
+    content: content.slice(0, 200),
+  };
+}
+
 function formatReplacementCount(count: number): string {
   return `${count} ${count === 1 ? 'replacement' : 'replacements'}`;
 }
@@ -221,12 +197,17 @@ function applyResultLimit(results: string[], maxResults: number): string[] {
   return selected;
 }
 
+function getRecursiveFileGlob(pattern: string | undefined): string {
+  if (!pattern) return '**/*';
+  return pattern.includes('/') ? pattern : `**/${pattern}`;
+}
+
 async function findFilesByGlob(
   workspaceRoot: string,
   searchPath: string | undefined,
   fileGlob: string | undefined,
 ): Promise<string[]> {
-  const baseDir = searchPath ? validatePath(workspaceRoot, searchPath) : workspaceRoot;
+  const baseDir = searchPath ? resolveWorkspacePath(workspaceRoot, searchPath) : workspaceRoot;
   const basePrefix = normalizeRelativePath(path.relative(workspaceRoot, baseDir));
   const files = await globFiles(fileGlob || '**/*', {
     cwd: baseDir,
@@ -236,7 +217,63 @@ async function findFilesByGlob(
 
   return files
     .map((file) => normalizeRelativePath(basePrefix ? path.join(basePrefix, file) : file))
+    .filter((file) => !isSecretPath(file))
     .sort();
+}
+
+async function confirmPermission(
+  decision: PermissionDecision,
+  onConfirm: ToolConfirmFn | undefined,
+  runId: string,
+  toolName: ToolName,
+): Promise<string | undefined> {
+  if (decision.action === 'deny') return formatPermissionDenied(decision.reason);
+  if (decision.action === 'allow') return undefined;
+  if (!onConfirm) return formatPermissionDenied('confirmation unavailable');
+
+  const approved = await onConfirm(runId, toolName, decision.confirmArgs);
+  return approved ? undefined : 'User rejected this operation.';
+}
+
+type AuthorizationResult =
+  | { ok: true; resolvedPath: string }
+  | { ok: false; message: string };
+
+async function authorizeFilePath(
+  workspaceRoot: string,
+  toolName: ToolName,
+  onConfirm: ToolConfirmFn | undefined,
+  runId: string,
+  operation: 'read' | 'write' | 'search',
+  filePath: string,
+  confirmArgs?: Record<string, unknown>,
+): Promise<AuthorizationResult> {
+  const decision = await decideFilePermission(workspaceRoot, operation, filePath, confirmArgs);
+  const permissionError = await confirmPermission(decision, onConfirm, runId, toolName);
+  if (permissionError) return { ok: false, message: permissionError };
+  return { ok: true, resolvedPath: resolveWorkspacePath(workspaceRoot, filePath) };
+}
+
+async function authorizeSearchRoot(
+  workspaceRoot: string,
+  toolName: ToolName,
+  targetPath: string | undefined,
+): Promise<AuthorizationResult> {
+  if (!targetPath) return { ok: true, resolvedPath: workspaceRoot };
+  return authorizeFilePath(workspaceRoot, toolName, undefined, '', 'search', targetPath);
+}
+
+async function authorizeCommandCwd(
+  workspaceRoot: string,
+  onConfirm: ToolConfirmFn | undefined,
+  runId: string,
+  command: string,
+  cwd: string | undefined,
+): Promise<AuthorizationResult> {
+  const decision = await decideCommandPermission(workspaceRoot, command, cwd);
+  const permissionError = await confirmPermission(decision, onConfirm, runId, 'execute_command');
+  if (permissionError) return { ok: false, message: permissionError };
+  return { ok: true, resolvedPath: cwd ? resolveWorkspacePath(workspaceRoot, cwd) : workspaceRoot };
 }
 
 function grepFiles(
@@ -273,12 +310,21 @@ export type ToolConfirmFn = (
 export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const readFile = tool(
     async ({ filePath, offset, limit }: { filePath: string; offset?: number; limit?: number }) => {
-      const resolved = validatePath(workspaceRoot, filePath);
-      if (await isBinaryFile(resolved)) {
+      const authorized = await authorizeFilePath(
+        workspaceRoot,
+        'read_file',
+        undefined,
+        '',
+        'read',
+        filePath,
+      );
+      if (!authorized.ok) return authorized.message;
+
+      if (await isBinaryFile(authorized.resolvedPath)) {
         return 'Error: file appears to be binary and cannot be read as text.';
       }
-      const stats = await fsAsync.stat(resolved);
-      const content = await fsAsync.readFile(resolved, 'utf-8');
+      const stats = await fsAsync.stat(authorized.resolvedPath);
+      const content = await fsAsync.readFile(authorized.resolvedPath, 'utf-8');
       return formatReadFileResult(content, offset || 0, getReadLimit(limit), stats.size);
     },
     {
@@ -305,6 +351,9 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
 
   const glob = tool(
     async ({ fileGlob, searchPath, maxResults }: GlobArgs) => {
+      const authorized = await authorizeSearchRoot(workspaceRoot, 'glob', searchPath);
+      if (!authorized.ok) return authorized.message;
+
       const limit = maxResults || 200;
       const files = await findFilesByGlob(workspaceRoot, searchPath, fileGlob);
       return applyResultLimit(files, limit).join('\n') || 'No files found.';
@@ -334,6 +383,9 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
 
   const grep = tool(
     async ({ contentPattern, fileGlob, searchPath, maxResults }: GrepArgs) => {
+      const authorized = await authorizeSearchRoot(workspaceRoot, 'grep', searchPath);
+      if (!authorized.ok) return authorized.message;
+
       const limit = maxResults || 200;
       const files = await findFilesByGlob(workspaceRoot, searchPath, fileGlob);
       const result = await grepFiles(workspaceRoot, contentPattern, files);
@@ -372,22 +424,23 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
       pattern?: string;
       maxDepth?: number;
     }) => {
-      const target = dirPath ? validatePath(workspaceRoot, dirPath) : workspaceRoot;
-      const depthFlag = maxDepth !== undefined ? `-maxdepth ${maxDepth}` : '-maxdepth 3';
-      const nameFlag = pattern ? `-name '${pattern.replace(/'/g, "'\\''")}'` : '';
-      const command = `find '${target}' ${depthFlag} -not -path '*/node_modules/*' -not -path '*/.git/*' ${nameFlag} -type f -exec ls -lh {} + 2>/dev/null | head -200`;
+      const authorized = await authorizeSearchRoot(workspaceRoot, 'list_files', dirPath);
+      if (!authorized.ok) return authorized.message;
 
-      return new Promise<string>((resolve) => {
-        exec(
-          command,
-          { maxBuffer: 512 * 1024, timeout: 5000, cwd: workspaceRoot },
-          (error, stdout) => {
-            if (error && error.code === 1) return resolve('No files found.');
-            if (error) return resolve(`List error: ${error.message}`);
-            resolve(stdout.trim() || 'No files found.');
-          },
-        );
+      const fileGlob = getRecursiveFileGlob(pattern);
+      const files = await globFiles(fileGlob, {
+        cwd: authorized.resolvedPath,
+        nodir: true,
+        maxDepth: maxDepth ?? 3,
+        ignore: [...SKIPPED_DIRS].map((dir) => `${dir}/**`),
       });
+      const basePrefix = normalizeRelativePath(path.relative(workspaceRoot, authorized.resolvedPath));
+      const visibleFiles = files
+        .map((file) => normalizeRelativePath(basePrefix ? path.join(basePrefix, file) : file))
+        .filter((file) => !isSecretPath(file))
+        .sort();
+
+      return applyResultLimit(visibleFiles, 200).join('\n') || 'No files found.';
     },
     {
       name: 'list_files',
@@ -406,14 +459,20 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
       { filePath, content }: { filePath: string; content: string },
       config: RunnableConfig,
     ) => {
-      if (onConfirm) {
-        const approved = await onConfirm(config.runId || '', 'write_file', { filePath, content });
-        if (!approved) return 'User rejected this operation.';
-      }
-      const resolved = validatePath(workspaceRoot, filePath);
-      await fsAsync.mkdir(path.dirname(resolved), { recursive: true });
-      await fsAsync.writeFile(resolved, content, 'utf-8');
-      return `File written: ${path.relative(workspaceRoot, resolved)} (${content.length} chars)`;
+      const authorized = await authorizeFilePath(
+        workspaceRoot,
+        'write_file',
+        onConfirm,
+        config.runId || '',
+        'write',
+        filePath,
+        getWriteConfirmArgs(filePath, content),
+      );
+      if (!authorized.ok) return authorized.message;
+
+      await fsAsync.mkdir(path.dirname(authorized.resolvedPath), { recursive: true });
+      await fsAsync.writeFile(authorized.resolvedPath, content, 'utf-8');
+      return `File written: ${path.relative(workspaceRoot, authorized.resolvedPath)} (${content.length} chars)`;
     },
     {
       name: 'write_file',
@@ -428,22 +487,24 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
   const editFile = tool(
     async (args: EditFileArgs, config: RunnableConfig) => {
       const { filePath, oldString, newString, replaceAll } = args;
-      const resolved = validatePath(workspaceRoot, filePath);
+      const authorized = await authorizeFilePath(
+        workspaceRoot,
+        'edit_file',
+        onConfirm,
+        config.runId || '',
+        'write',
+        filePath,
+        getEditConfirmArgs(args),
+      );
+      if (!authorized.ok) return authorized.message;
 
-      if (onConfirm) {
-        const approved = await onConfirm(config.runId || '', 'edit_file', getEditConfirmArgs(args));
-        if (!approved) return 'User rejected this operation.';
-      }
-
-      const content = await fsAsync.readFile(resolved, 'utf-8');
+      const content = await fsAsync.readFile(authorized.resolvedPath, 'utf-8');
       const editPlan = planFileEdit(content, oldString, newString, replaceAll);
 
       if (!editPlan.canEdit) return editPlan.message;
 
-      await fsAsync.writeFile(resolved, editPlan.updatedContent, 'utf-8');
-      return `File edited: ${path.relative(workspaceRoot, resolved)} (${formatReplacementCount(
-        editPlan.replacements,
-      )})`;
+      await fsAsync.writeFile(authorized.resolvedPath, editPlan.updatedContent, 'utf-8');
+      return `File edited: ${path.relative(workspaceRoot, authorized.resolvedPath)} (${formatReplacementCount(editPlan.replacements)})`;
     },
     {
       name: 'edit_file',
@@ -463,19 +524,19 @@ export function createTools(workspaceRoot: string, onConfirm?: ToolConfirmFn) {
 
   const executeCommand = tool(
     async ({ command, cwd }: { command: string; cwd?: string }, config: RunnableConfig) => {
-      if (onConfirm) {
-        const approved = await onConfirm(config.runId || '', 'execute_command', {
-          command,
-          cwd: cwd || '',
-        });
-        if (!approved) return 'User rejected this operation.';
-      }
-      validateCommand(command);
-      const workDir = cwd ? validatePath(workspaceRoot, cwd) : workspaceRoot;
+      const authorized = await authorizeCommandCwd(
+        workspaceRoot,
+        onConfirm,
+        config.runId || '',
+        command,
+        cwd,
+      );
+      if (!authorized.ok) return authorized.message;
+
       return new Promise<string>((resolve) => {
         exec(
           command,
-          { cwd: workDir, timeout: 30000, maxBuffer: 1024 * 1024 },
+          { cwd: authorized.resolvedPath, timeout: 30000, maxBuffer: 1024 * 1024 },
           (error, stdout, stderr) => {
             if (error) {
               resolve(

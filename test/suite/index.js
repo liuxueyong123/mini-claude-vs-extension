@@ -15,6 +15,7 @@ function run() {
   mocha.addFile(path.resolve(__dirname, 'agent.test.js'));
   mocha.addFile(path.resolve(__dirname, 'systemPrompt.test.js'));
   mocha.addFile(path.resolve(__dirname, 'compression.test.js'));
+  mocha.addFile(path.resolve(__dirname, 'permissions.test.js'));
   mocha.addFile(path.resolve(__dirname, 'tools.test.js'));
 
   return new Promise((resolve, reject) => {

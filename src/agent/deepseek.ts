@@ -28,7 +28,7 @@ export function configureLangSmith(config: LangSmithConfig): void {
   }
 }
 // export const MAX_TOKENS_ESTIMATE = 1_000_000; // rough safe cap (chars/1.8)
-export const MAX_TOKENS_ESTIMATE = 1_0000; // rough safe cap (chars/1.8)
+export const MAX_TOKENS_ESTIMATE = 2_0000; // rough safe cap (chars/1.8)
 
 export interface DeepSeekConfig {
   apiKey: string;
