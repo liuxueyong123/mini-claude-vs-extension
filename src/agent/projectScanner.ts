@@ -1,4 +1,5 @@
 import * as fs from 'fs/promises';
+import type { Dirent } from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import type { ProjectSnapshot } from './systemPrompt';
@@ -163,30 +164,79 @@ async function readRootInstructions(root: string): Promise<string> {
 // Directory tree
 // ============================================================
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 async function safeDirectoryTree(root: string): Promise<string> {
   try {
-    return (await readDirectoryTree(root, 0)).join('\n') || 'No files found.';
+    const entries = await fs.readdir(root, { withFileTypes: true });
+    const visible = entries
+      .filter((e) => !SKIPPED_NAMES.has(e.name))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const lines: string[] = [path.basename(root) + '/'];
+    for (let i = 0; i < visible.length; i++) {
+      const entry = visible[i];
+      const last = i === visible.length - 1;
+      const subtree = await buildTree(path.join(root, entry.name), entry, '', last, 1);
+      lines.push(...subtree);
+    }
+    return lines.join('\n') || 'No files found.';
   } catch {
     return 'Directory structure unavailable.';
   }
 }
 
-async function readDirectoryTree(dir: string, depth: number): Promise<string[]> {
-  if (depth >= MAX_TREE_DEPTH) return [];
-
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  const visibleEntries = entries
-    .filter((entry) => !SKIPPED_NAMES.has(entry.name))
-    .sort((a, b) => a.name.localeCompare(b.name));
+async function buildTree(
+  fullPath: string,
+  entry: Dirent,
+  prefix: string,
+  isLast: boolean,
+  depth: number,
+): Promise<string[]> {
+  const branch = isLast ? '└── ' : '├── ';
   const lines: string[] = [];
 
-  for (const entry of visibleEntries) {
-    const indent = '  '.repeat(depth);
-    const suffix = entry.isDirectory() ? '/' : '';
-    lines.push(`${indent}${entry.name}${suffix}`);
-    if (entry.isDirectory()) {
-      lines.push(...(await readDirectoryTree(path.join(dir, entry.name), depth + 1)));
+  if (entry.isDirectory()) {
+    lines.push(`${prefix}${branch}${entry.name}/`);
+
+    const children = await fs.readdir(fullPath, { withFileTypes: true });
+    const visible = children
+      .filter((c) => !SKIPPED_NAMES.has(c.name))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (depth >= MAX_TREE_DEPTH) {
+      if (visible.length > 0) {
+        lines.push(`${prefix}${isLast ? '    ' : '│   '}(...)`);
+      }
+      return lines;
     }
+
+    const childPrefix = prefix + (isLast ? '    ' : '│   ');
+    for (let i = 0; i < visible.length; i++) {
+      const child = visible[i];
+      const childLast = i === visible.length - 1;
+      const subtree = await buildTree(
+        path.join(fullPath, child.name),
+        child,
+        childPrefix,
+        childLast,
+        depth + 1,
+      );
+      lines.push(...subtree);
+    }
+  } else {
+    let size = '';
+    try {
+      const stat = await fs.stat(fullPath);
+      size = ` (${formatSize(stat.size)})`;
+    } catch {
+      // stat failed, omit size
+    }
+    lines.push(`${prefix}${branch}${entry.name}${size}`);
   }
 
   return lines;

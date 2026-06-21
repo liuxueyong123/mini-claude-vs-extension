@@ -81,6 +81,10 @@ describe('System Prompt Context', () => {
     expect(snapshot.directoryTree).to.not.contain('node_modules');
     expect(snapshot.directoryTree).to.not.contain('.vscode');
     expect(snapshot.directoryTree).to.not.contain('ignored');
+    // new tree format: branch characters + file sizes
+    expect(snapshot.directoryTree).to.match(/^[^ ]/m); // root line has no prefix
+    expect(snapshot.directoryTree).to.contain('(');
+    expect(snapshot.directoryTree).to.contain(')');
   });
 
   it('degrades when AGENTS.md and git metadata are unavailable', async () => {
