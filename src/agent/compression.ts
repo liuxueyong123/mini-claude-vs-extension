@@ -35,7 +35,7 @@ export function isOverBudget(messages: BaseMessage[]): boolean {
 }
 
 // ============================================================
-// Turn splitting — skips summary messages (prefix match)
+// Turn splitting
 // ============================================================
 
 export function splitTurns(messages: BaseMessage[]): BaseMessage[][] {

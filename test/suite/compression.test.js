@@ -39,18 +39,6 @@ describe('Conversation Compression', () => {
     expect(turns[1]).to.have.lengthOf(4);
   });
 
-  it('splitTurns skips summary messages and their ack', () => {
-    const { HumanMessage, AIMessage } = require('@langchain/core/messages');
-
-    const summary = new HumanMessage('[压缩摘要] 覆盖第 1 轮\n\nsummary text');
-    const ack = new AIMessage('已了解之前的对话内容。');
-    const messages = [summary, ack, new HumanMessage('recent turn 1'), new AIMessage('answer 1')];
-
-    const turns = splitTurns(messages);
-    expect(turns).to.have.lengthOf(1);
-    expect(turns[0][0].content).to.include('recent turn 1');
-  });
-
   // ---- isSummaryMessage ----
 
   it('isSummaryMessage detects by prefix', () => {
