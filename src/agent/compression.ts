@@ -14,8 +14,8 @@ export function isSummaryMessage(msg: BaseMessage): boolean {
   return content.startsWith(SUMMARY_PREFIX);
 }
 
-function createSummaryMsg(rounds: string, text: string): HumanMessage {
-  return new HumanMessage(`${SUMMARY_PREFIX} 覆盖第 ${rounds}\n\n${text}`);
+function createSummaryMsg(text: string): HumanMessage {
+  return new HumanMessage(`${SUMMARY_PREFIX} \n\n${text}`);
 }
 
 function createSummaryAck(): AIMessage {
@@ -74,9 +74,15 @@ export function buildCompressionPrompt(turns: BaseMessage[][], previousSummary: 
     .map((turn, i) => `--- 第 ${i + 1} 轮 ---\n${formatMessagesForPrompt(turn)}`)
     .join('\n\n');
 
-  const prevSection = previousSummary ? `已有的旧摘要：\n${previousSummary}` : '无';
+  const prevSection = previousSummary
+    ? `已有的旧摘要：\n${previousSummary}\n\n以上是旧摘要。请将其与下面的新增对话历史**合并**为一段更新的完整摘要，必须继承旧摘要中的所有关键信息。`
+    : '';
 
-  return `你将收到一段对话历史（可能包含已有的旧摘要）。请将这段历史压缩成一段简洁的摘要。
+  return `请将以下对话历史压缩成一段简洁的摘要。
+
+${prevSection}
+需要压缩的对话历史：
+${history}
 
 摘要必须包含以下信息：
 - 用户的核心请求和意图（按时间顺序）
@@ -90,14 +96,7 @@ export function buildCompressionPrompt(turns: BaseMessage[][], previousSummary: 
 - 工具调用的详细参数和返回内容
 - 重复的信息
 
-格式要求：使用中文，分点列出，不超过 1000 字。
-
----
-
-${prevSection}
-
-需要压缩的对话历史：
-${history}`;
+格式要求：使用中文，分点列出，不超过 1000 字。`;
 }
 
 // ============================================================
@@ -137,7 +136,10 @@ export async function compressMessages(
   const prompt = buildCompressionPrompt(toCompress, previousSummary);
 
   try {
-    const response = await flashModel.invoke(prompt);
+    const response = await flashModel.invoke(prompt, {
+      runName: 'compression-summary',
+      tags: ['compression', 'flash-model'],
+    });
     const summaryText =
       typeof response.content === 'string' ? response.content : String(response.content || '');
 
@@ -148,7 +150,7 @@ export async function compressMessages(
     // Return only new messages in desired order: summary → ack → kept turns.
     // Caller wraps with REMOVE_ALL_MESSAGES + system message for correct ordering.
     // After updateState: [SystemMessage, summary, ack, turn_N-2, turn_N-1, ...]
-    const summaryMsg = createSummaryMsg(`第 1 轮至第 ${toCompress.length} 轮`, summaryText.trim());
+    const summaryMsg = createSummaryMsg(summaryText.trim());
     const ackMsg = createSummaryAck();
 
     return [summaryMsg, ackMsg, ...toKeep.flat()];

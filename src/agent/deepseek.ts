@@ -13,10 +13,17 @@ export interface LangSmithConfig {
 export function configureLangSmith(config: LangSmithConfig): void {
   if (!config.apiKey) return;
 
+  // Set both LANGSMITH_* and LANGCHAIN_* prefixes.
+  // langsmith SDK reads LANGSMITH_* first; @langchain/core uses LANGCHAIN_*.
+  process.env.LANGSMITH_TRACING_V2 = 'true';
+  process.env.LANGSMITH_API_KEY = config.apiKey;
+  process.env.LANGSMITH_PROJECT = config.project || 'mini-claude';
+
   process.env.LANGCHAIN_TRACING_V2 = 'true';
   process.env.LANGCHAIN_API_KEY = config.apiKey;
   process.env.LANGCHAIN_PROJECT = config.project || 'mini-claude';
   if (config.endpoint) {
+    process.env.LANGSMITH_ENDPOINT = config.endpoint;
     process.env.LANGCHAIN_ENDPOINT = config.endpoint;
   }
 }
@@ -43,7 +50,7 @@ export function createDeepSeekModel(config: DeepSeekConfig): ChatOpenAI {
     model: config.model || 'deepseek-v4-pro',
     maxTokens: config.maxTokens || 8192,
     timeout: config.timeout || 60000,
-    temperature: 0.7,
+    temperature: 0.5,
     streaming: true,
     // 启用 DeepSeek thinking 模式（reasoning_content）
     modelKwargs: {
