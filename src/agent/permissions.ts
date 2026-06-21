@@ -19,7 +19,7 @@ const PROTECTED_EXACT = new Set([
   'tsconfig.json',
 ]);
 
-const PROTECTED_PREFIXES = ['.vscode/', '.codex/', '.agents/'];
+const PROTECTED_PREFIXES = ['.vscode/', '.codex/', '.agents/', '.mini-claude/'];
 
 const DANGEROUS_PATTERNS: RegExp[] = [
   /rm\s+-rf\s+\//,
@@ -104,7 +104,9 @@ export function isProtectedPath(filePath: string): boolean {
   const normalized = normalizeForMatch(filePath);
   return (
     PROTECTED_EXACT.has(normalized) ||
-    PROTECTED_PREFIXES.some((prefix) => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix))
+    PROTECTED_PREFIXES.some(
+      (prefix) => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix),
+    )
   );
 }
 

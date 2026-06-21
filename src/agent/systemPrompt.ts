@@ -9,13 +9,17 @@ export interface ProjectSnapshot {
   userInstructions: string;
 }
 
-export function buildSystemPrompt(snapshot: ProjectSnapshot): string {
-  return [
+export function buildSystemPrompt(snapshot: ProjectSnapshot, memoriesText?: string): string {
+  const sections = [
     buildRoleSection(),
     buildGeneralRulesSection(),
     buildProjectStatusSection(snapshot),
     buildUserInstructionsSection(snapshot.userInstructions),
-  ].join('\n\n');
+  ];
+  if (memoriesText) {
+    sections.push(memoriesText);
+  }
+  return sections.join('\n\n');
 }
 
 function buildRoleSection(): string {
@@ -35,6 +39,15 @@ function buildGeneralRulesSection(): string {
     '- Never expose or hardcode secrets, API keys, passwords, or tokens.',
     '- Use existing tools and confirmation flows for writes and command execution.',
     '- Prefer small, focused changes that match the project conventions.',
+    '',
+    '## Cross-Session Memory',
+    '- You have a `save_memory` tool for persisting important information across VS Code sessions.',
+    '- Use save_memory when: the user corrects your behavior, expresses a preference,',
+    '  a project convention is discovered, or an important decision is made.',
+    '- Do NOT use save_memory for: temporary context, code structure facts',
+    '  (those belong in AGENTS.md/CLAUDE.md), or information only relevant to the current task.',
+    '- Saved memories appear in the "# Cross-Session Memory" section on the next session start.',
+    '- Same name = update existing memory (upsert).',
   ].join('\n');
 }
 

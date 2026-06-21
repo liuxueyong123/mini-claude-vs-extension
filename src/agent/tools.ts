@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as fsAsync from 'fs/promises';
 import { exec, execFile } from 'child_process';
 import { glob as globFiles } from 'glob';
+import { saveMemory, type SaveMemoryParams } from './memory';
 
 function truncate(text: string, maxLen: number): string {
   return text.length > maxLen ? text.slice(0, maxLen) + '\n... (truncated)' : text;
@@ -427,7 +428,38 @@ export function createTools(workspaceRoot: string) {
     },
   );
 
-  return { readFile, grep, glob, listFiles, writeFile, editFile, executeCommand };
+  const saveMemoryTool = tool(
+    async (params: SaveMemoryParams) => {
+      return saveMemory(workspaceRoot, params);
+    },
+    {
+      name: 'save_memory',
+      description:
+        'Save a memory to persistent storage for cross-session recall. ' +
+        'Use when the user corrects your behavior, expresses a preference, ' +
+        'or when a project convention or important decision is discovered. ' +
+        'Memories persist across VS Code sessions. Same name = upsert.',
+      schema: z.object({
+        name: z.string().describe('Kebab-case identifier (e.g. "no-console-log")'),
+        description: z.string().describe('One-line summary for the memory index'),
+        content: z.string().max(2000).describe('Memory body text'),
+        type: z.enum(['user', 'feedback', 'project', 'reference']).describe('Memory type'),
+        why: z.string().optional().describe('Why this memory matters'),
+        howToApply: z.string().optional().describe('How to apply this memory'),
+      }),
+    },
+  );
+
+  return {
+    readFile,
+    grep,
+    glob,
+    listFiles,
+    writeFile,
+    editFile,
+    executeCommand,
+    saveMemory: saveMemoryTool,
+  };
 }
 
 // ============================================================
@@ -441,6 +473,12 @@ export type ToolName =
   | 'list_files'
   | 'write_file'
   | 'edit_file'
-  | 'execute_command';
+  | 'execute_command'
+  | 'save_memory';
 
-export const WRITE_TOOLS: ToolName[] = ['write_file', 'edit_file', 'execute_command'];
+export const WRITE_TOOLS: ToolName[] = [
+  'write_file',
+  'edit_file',
+  'execute_command',
+  'save_memory',
+];

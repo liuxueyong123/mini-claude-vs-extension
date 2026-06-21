@@ -15,12 +15,11 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { Runnable } from '@langchain/core/runnables';
 import { createDeepSeekModel, DeepSeekConfig, createFlashModel } from './deepseek';
 import { createTools } from './tools';
-import {
-  resolveToolCallsForExecution,
-} from './permissionReview';
+import { resolveToolCallsForExecution } from './permissionReview';
 import type { PendingToolApproval, ReviewToolCall } from './permissionReview';
 import { scanProject } from './projectScanner';
 import { buildSystemPrompt } from './systemPrompt';
+import { loadMemories } from './memory';
 import {
   compressMessages,
   COMPRESSION_SKIPPED,
@@ -143,20 +142,15 @@ export class ChatAgent {
     }
 
     const toolCalls = lastMsg.tool_calls as ReviewToolCall[];
-    const review = await resolveToolCallsForExecution(
-      this.workspaceRoot,
-      toolCalls,
-      (approval) => interrupt<PendingToolApproval, ToolConfirmResume>(approval),
+    const review = await resolveToolCallsForExecution(this.workspaceRoot, toolCalls, (approval) =>
+      interrupt<PendingToolApproval, ToolConfirmResume>(approval),
     );
 
     if (review.executableToolCalls.length > 0) {
       return new Command({
         goto: 'tools',
         update: {
-          messages: [
-            this.copyAiMessageWithToolCalls(lastMsg, toolCalls),
-            ...review.deniedMessages,
-          ],
+          messages: [this.copyAiMessageWithToolCalls(lastMsg, toolCalls), ...review.deniedMessages],
         },
       });
     }
@@ -175,7 +169,13 @@ export class ChatAgent {
 
   private async getSystemPrompt(): Promise<string> {
     if (!this.systemPromptPromise) {
-      this.systemPromptPromise = scanProject(this.workspaceRoot).then(buildSystemPrompt);
+      this.systemPromptPromise = (async () => {
+        const [snapshot, memoriesText] = await Promise.all([
+          scanProject(this.workspaceRoot),
+          loadMemories(this.workspaceRoot),
+        ]);
+        return buildSystemPrompt(snapshot, memoriesText);
+      })();
     }
     return this.systemPromptPromise;
   }

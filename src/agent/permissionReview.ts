@@ -44,13 +44,12 @@ function truncateValue(value: unknown): unknown {
 }
 
 function truncateArgs(args: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(args).map(([key, value]) => [key, truncateValue(value)]));
+  return Object.fromEntries(
+    Object.entries(args).map(([key, value]) => [key, truncateValue(value)]),
+  );
 }
 
-export function createDeniedToolMessage(
-  toolCall: ReviewToolCall,
-  message: string,
-): ToolMessage {
+export function createDeniedToolMessage(toolCall: ReviewToolCall, message: string): ToolMessage {
   return new ToolMessage({
     content: message,
     name: toolCall.name,
@@ -99,6 +98,14 @@ export async function decideToolPermission(
         String(args.command || ''),
         typeof args.cwd === 'string' ? args.cwd : undefined,
       );
+    case 'save_memory':
+      // Always writes to .mini-claude/memory/ — path is not user-controlled
+      return decideFilePermission(
+        workspaceRoot,
+        'write',
+        '.mini-claude/memory/',
+        truncateArgs(args),
+      );
     default:
       return { action: 'allow' };
   }
@@ -132,7 +139,9 @@ export async function reviewToolCalls(
     }
 
     if (decision.action === 'deny') {
-      deniedMessages.push(createDeniedToolMessage(toolCall, formatPermissionDenied(decision.reason)));
+      deniedMessages.push(
+        createDeniedToolMessage(toolCall, formatPermissionDenied(decision.reason)),
+      );
       continue;
     }
 
@@ -158,7 +167,9 @@ export async function resolveToolCallsForExecution(
     }
 
     if (decision.action === 'deny') {
-      deniedMessages.push(createDeniedToolMessage(toolCall, formatPermissionDenied(decision.reason)));
+      deniedMessages.push(
+        createDeniedToolMessage(toolCall, formatPermissionDenied(decision.reason)),
+      );
       continue;
     }
 
