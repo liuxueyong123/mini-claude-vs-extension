@@ -1,6 +1,7 @@
 import { StateGraph, Annotation, START, END } from '@langchain/langgraph';
+import { MemorySaver } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
-import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage, AIMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { Runnable } from '@langchain/core/runnables';
 import { createDeepSeekModel, DeepSeekConfig, MAX_TOKENS_ESTIMATE } from './deepseek';
@@ -67,6 +68,8 @@ export class ChatAgent {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private graph: any;
+  private checkpointer: MemorySaver;
+  private threadId: string;
 
   constructor(config: DeepSeekConfig, workspaceRoot?: string, onToolConfirm?: ToolConfirmCallback) {
     this.config = config;
@@ -81,6 +84,8 @@ export class ChatAgent {
     const toolNode = new ToolNode(toolList);
 
     this.model = createDeepSeekModel(config).bindTools(toolList);
+    this.checkpointer = new MemorySaver();
+    this.threadId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     this.graph = new StateGraph(AgentState)
       .addNode('agent', async (state) => {
@@ -105,27 +110,16 @@ export class ChatAgent {
         { tools: 'tools', __end__: END },
       )
       .addEdge('tools', 'agent')
-      .compile();
+      .compile({ checkpointer: this.checkpointer });
   }
 
   private async buildApiMessages(userText: string): Promise<BaseMessage[]> {
-    const systemPrompt = await this.getSystemPrompt();
-
-    const apiMessages: BaseMessage[] = [new SystemMessage(systemPrompt)];
-    const systemTokens = systemPrompt.length / 1.8;
-    const availableTokens = MAX_TOKENS_ESTIMATE - systemTokens;
-    let usedTokens = 0;
-
-    for (let i = this.messages.length - 1; i >= 0; i--) {
-      const msg = this.messages[i];
-      const msgTokens = (msg.content?.toString().length || 0) / 1.8;
-      if (usedTokens + msgTokens > availableTokens * 0.8) break;
-      apiMessages.splice(1, 0, msg);
-      usedTokens += msgTokens;
+    // First turn: include system prompt. Subsequent turns: checkpointer has it.
+    if (this.messages.length === 0) {
+      const systemPrompt = await this.getSystemPrompt();
+      return [new SystemMessage(systemPrompt), new HumanMessage(userText)];
     }
-
-    apiMessages.push(new HumanMessage(userText));
-    return apiMessages;
+    return [new HumanMessage(userText)];
   }
 
   private async getSystemPrompt(): Promise<string> {
@@ -146,8 +140,13 @@ export class ChatAgent {
     let fullText = '';
     let hasContent = false;
 
+    const streamConfig = {
+      configurable: { thread_id: this.threadId },
+      version: 'v2' as const,
+    };
+
     try {
-      const eventStream = this.graph.streamEvents({ messages: apiMessages }, { version: 'v2' });
+      const eventStream = this.graph.streamEvents({ messages: apiMessages }, streamConfig);
 
       for await (const event of eventStream) {
         if (event.event === 'on_chat_model_stream') {
@@ -222,16 +221,47 @@ export class ChatAgent {
       return;
     }
 
-    this.messages.push(userMessageObj);
     const finalContent = hasContent ? fullText : '(No response)';
-    this.messages.push(new AIMessage(finalContent));
-
     yield { type: 'complete', messageId: assistantId, fullText: finalContent };
     yield { type: 'status', status: 'idle' };
+
+    // Sync full message chain from checkpointer state (includes tool calls).
+    // The state is the source of truth; history is NOT passed via input anymore.
+    try {
+      const state = await this.graph.getState({ configurable: { thread_id: this.threadId } });
+      const stateMessages: BaseMessage[] = state?.values?.messages ?? [];
+      if (stateMessages.length > 0) {
+        // Drop system messages — they are only injected on the first turn.
+        this.messages = this.trimStateForBudget(
+          stateMessages.filter((m) => !SystemMessage.isInstance(m)),
+        );
+      } else {
+        this.messages.push(userMessageObj);
+        this.messages.push(new AIMessage(finalContent));
+      }
+    } catch {
+      this.messages.push(userMessageObj);
+      this.messages.push(new AIMessage(finalContent));
+    }
+  }
+
+  // Trim oldest messages when total tokens exceed the context budget.
+  // Keeps the newest messages (most relevant for continuation).
+  private trimStateForBudget(messages: BaseMessage[]): BaseMessage[] {
+    const budget = MAX_TOKENS_ESTIMATE * 0.8;
+    let tokens = 0;
+    // Walk newest to oldest, accumulating until budget is full
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msgTokens = (messages[i].content?.toString().length || 0) / 1.8;
+      if (tokens + msgTokens > budget) return messages.slice(i + 1);
+      tokens += msgTokens;
+    }
+    return messages;
   }
 
   clear(): void {
     this.messages = [];
+    this.threadId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
   get messageCount(): number {
