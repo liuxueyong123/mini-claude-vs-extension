@@ -20,7 +20,8 @@ export function configureLangSmith(config: LangSmithConfig): void {
     process.env.LANGCHAIN_ENDPOINT = config.endpoint;
   }
 }
-export const MAX_TOKENS_ESTIMATE = 1_000_000; // rough safe cap (chars/1.8)
+// export const MAX_TOKENS_ESTIMATE = 1_000_000; // rough safe cap (chars/1.8)
+export const MAX_TOKENS_ESTIMATE = 1_0000; // rough safe cap (chars/1.8)
 
 export interface DeepSeekConfig {
   apiKey: string;
@@ -48,6 +49,26 @@ export function createDeepSeekModel(config: DeepSeekConfig): ChatOpenAI {
     modelKwargs: {
       thinking: { type: 'enabled' },
       reasoning_effort: 'high',
+    },
+  });
+}
+
+// ============================================================
+// Flash model factory（无 thinking，用于摘要等轻量任务）
+// ============================================================
+export function createFlashModel(config: DeepSeekConfig): ChatOpenAI {
+  return new ChatOpenAI({
+    apiKey: config.apiKey,
+    configuration: {
+      baseURL: config.baseURL || 'https://api.deepseek.com',
+    },
+    model: 'deepseek-v4-flash',
+    maxTokens: 4096,
+    timeout: config.timeout || 30000,
+    temperature: 0.3,
+    streaming: false,
+    modelKwargs: {
+      thinking: { type: 'disabled' },
     },
   });
 }

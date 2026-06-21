@@ -1,21 +1,35 @@
-import { StateGraph, Annotation, START, END } from '@langchain/langgraph';
+import {
+  StateGraph,
+  Annotation,
+  START,
+  END,
+  messagesStateReducer,
+  REMOVE_ALL_MESSAGES,
+} from '@langchain/langgraph';
 import { MemorySaver } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
-import { HumanMessage, SystemMessage, AIMessage, ToolMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage, AIMessage, RemoveMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { Runnable } from '@langchain/core/runnables';
-import { createDeepSeekModel, DeepSeekConfig, MAX_TOKENS_ESTIMATE } from './deepseek';
+import { createDeepSeekModel, DeepSeekConfig, createFlashModel } from './deepseek';
 import { createTools } from './tools';
 import { scanProject } from './projectScanner';
 import { buildSystemPrompt } from './systemPrompt';
+import {
+  compressMessages,
+  COMPRESSION_SKIPPED,
+  COMPRESSION_TURNS,
+  isOverBudget,
+} from './compression';
 import { generateId } from '../shared/protocol';
+import type { ChatOpenAI } from '@langchain/openai';
 
 // ============================================================
 // LangGraph State
 // ============================================================
 const AgentState = Annotation.Root({
   messages: Annotation<BaseMessage[]>({
-    reducer: (a, b) => a.concat(b),
+    reducer: messagesStateReducer,
     default: () => [],
   }),
 });
@@ -69,6 +83,7 @@ export class ChatAgent {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private graph: any;
   private checkpointer: MemorySaver;
+  private flashModel: ChatOpenAI;
   private threadId: string;
 
   constructor(config: DeepSeekConfig, workspaceRoot?: string, onToolConfirm?: ToolConfirmCallback) {
@@ -84,6 +99,7 @@ export class ChatAgent {
     const toolNode = new ToolNode(toolList);
 
     this.model = createDeepSeekModel(config).bindTools(toolList);
+    this.flashModel = createFlashModel(config);
     this.checkpointer = new MemorySaver();
     this.threadId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -132,6 +148,10 @@ export class ChatAgent {
   async *streamResponse(userText: string): AsyncGenerator<StreamEvent> {
     yield { type: 'status', status: 'thinking' };
     this.thinkBlockIndex = 0;
+
+    // Compress checkpointer state BEFORE building input (state is clean).
+    // Compression delta (RemoveMessage + new summary) is applied via updateState.
+    await this.maybeCompressState();
 
     const apiMessages = await this.buildApiMessages(userText);
 
@@ -225,16 +245,14 @@ export class ChatAgent {
     yield { type: 'complete', messageId: assistantId, fullText: finalContent };
     yield { type: 'status', status: 'idle' };
 
-    // Sync full message chain from checkpointer state (includes tool calls).
-    // The state is the source of truth; history is NOT passed via input anymore.
+    // Sync this.messages from checkpointer (compression already handled before graph)
     try {
-      const state = await this.graph.getState({ configurable: { thread_id: this.threadId } });
-      const stateMessages: BaseMessage[] = state?.values?.messages ?? [];
-      if (stateMessages.length > 0) {
-        // Drop system messages — they are only injected on the first turn.
-        this.messages = this.trimStateForBudget(
-          stateMessages.filter((m) => !SystemMessage.isInstance(m)),
-        );
+      const state = await this.graph.getState({
+        configurable: { thread_id: this.threadId },
+      });
+      const msgs: BaseMessage[] = state?.values?.messages ?? [];
+      if (msgs.length > 0) {
+        this.messages = msgs.filter((m) => !SystemMessage.isInstance(m));
       } else {
         this.messages.push(userMessageObj);
         this.messages.push(new AIMessage(finalContent));
@@ -245,18 +263,27 @@ export class ChatAgent {
     }
   }
 
-  // Trim oldest messages when total tokens exceed the context budget.
-  // Keeps the newest messages (most relevant for continuation).
-  private trimStateForBudget(messages: BaseMessage[]): BaseMessage[] {
-    const budget = MAX_TOKENS_ESTIMATE * 0.8;
-    let tokens = 0;
-    // Walk newest to oldest, accumulating until budget is full
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msgTokens = (messages[i].content?.toString().length || 0) / 1.8;
-      if (tokens + msgTokens > budget) return messages.slice(i + 1);
-      tokens += msgTokens;
-    }
-    return messages;
+  // Compress checkpointer state BEFORE sending new message.
+  // Clears all state via REMOVE_ALL_MESSAGES, then rebuilds in correct order:
+  // [SystemMessage, summary, ack, kept_turns...]
+  private async maybeCompressState(): Promise<void> {
+    const config = { configurable: { thread_id: this.threadId } };
+    const state = await this.graph.getState(config);
+    const allMsgs: BaseMessage[] = state?.values?.messages ?? [];
+    const systemMsg = allMsgs.find((m) => SystemMessage.isInstance(m));
+    const nonSystemMsgs = allMsgs.filter((m) => !SystemMessage.isInstance(m));
+
+    if (nonSystemMsgs.length === 0 || !isOverBudget(nonSystemMsgs)) return;
+
+    const compressed = await compressMessages(nonSystemMsgs, this.flashModel, COMPRESSION_TURNS);
+    if (compressed === COMPRESSION_SKIPPED) return;
+
+    // Clear state and rebuild in order: SystemMessage → summary → ack → kept
+    const rebuilt: BaseMessage[] = [new RemoveMessage({ id: REMOVE_ALL_MESSAGES })];
+    if (systemMsg) rebuilt.push(systemMsg);
+    rebuilt.push(...compressed);
+
+    await this.graph.updateState(config, { messages: rebuilt });
   }
 
   clear(): void {
